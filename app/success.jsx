@@ -421,7 +421,7 @@ Your catering order has been confirmed.
 
 <TouchableOpacity
 style={styles.homeBtn}
-onPress={()=>router.replace({pathname:"/(tabs)/home",params:{phone:params.phone}})}
+onPress={()=>router.replace({pathname:"/home",params:{phone:params.phone}})}
 >
 
 <Text style={styles.homeText}>Go to Home</Text>

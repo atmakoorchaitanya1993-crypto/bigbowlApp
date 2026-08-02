@@ -1,149 +1,459 @@
-import { useState } from "react";
-import {
-    Alert,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View
-} from "react-native";
-
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Alert,
+  Dimensions,
+  Image,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
+} from "react-native";
+import { supabase } from "../lib/supabase";
+
+const { width } = Dimensions.get("window");
+const ITEM_WIDTH = (width - 48) / 3;
 
 export default function SnackItemSelection(){
 
 const router = useRouter();
 const params = useLocalSearchParams();
 
-const { menu } = params;
+const step = params.step || "veg";
+const vegBoxes = Number(params.vegBoxes ?? 0);
+const nonVegBoxes = Number(params.nonVegBoxes ?? 0);
+// 🔥 PACKAGE
+const packageId =
+step==="veg"
+? params.vegPackageId
+: params.nonVegPackageId;
 
-/* LIMITS */
+const packageName =
+step==="veg"
+? params.vegPackageName
+: params.nonVegPackageName;
 
-const limit =
-menu==="veg" ? 5 :
-menu==="nonveg" ? 8 :
-999;
+const packagePrice =
+step==="veg"
+? params.vegPackagePrice
+: params.nonVegPackagePrice;
 
-/* MENUS */
+// 🔥 STATES
+const [items,setItems] = useState([]);
+const [rules,setRules] = useState({});
+const [selected,setSelected] = useState({});
 
-const vegSnacks=[
-"Veg Sandwich",
-"Paneer Roll",
-"Veg Burger",
-"French Fries",
-"Veg Puff"
+// 🔥 NORMALIZE
+const norm = (v="")=>
+v.toLowerCase()
+.replaceAll(" ","")
+.replaceAll("_","");
+
+// 🔥 CATEGORY ORDER
+const CATEGORY_ORDER = [
+"snacks",
+"sandwiches",
+"burgers",
+"fries",
+"pizza",
+"beverages",
+"desserts"
 ];
 
-const nonVegSnacks=[
-"Chicken Nuggets",
-"Chicken Sandwich",
-"Chicken Burger",
-"Fish Fingers"
-];
+// 🔥 FETCH
+useEffect(() => {
 
-const beverages=[
-"Cold Drink",
-"Fruit Juice",
-"Milkshake",
-"Masala Chaas"
-];
+  // 🔥 RESET
+  setSelected({});
+  setItems([]);
+  setRules({});
 
-/* MENU BASED ON PACKAGE */
+  fetchData();
 
-const snackItems =
-menu==="veg"
-? vegSnacks
-: menu==="nonveg"
-? [...vegSnacks,...nonVegSnacks]
-: [...vegSnacks,...nonVegSnacks];
+  console.log("STEP:", step);
+  console.log("PACKAGE:", packageId);
 
-/* STATE */
+}, [step, packageId]);
 
-const [selected,setSelected] = useState([]);
+async function fetchData(){
 
-/* TOGGLE */
+// 🔥 PACKAGE ITEMS
+const { data: packageItems } = await supabase
+.from("package_items")
+.select("item_id")
+.eq("package_id", packageId);
 
-const toggle=(item)=>{
+const ids =
+packageItems?.map(i=>i.item_id) || [];
 
-if(selected.includes(item)){
-setSelected(selected.filter(i=>i!==item));
-return;
+// 🔥 ITEMS
+const { data: itemsData } = await supabase
+.from("items")
+.select("*")
+.in("id", ids);
+
+setItems(itemsData || []);
+
+// 🔥 RULES
+const { data: rulesData } = await supabase
+.from("package_rules")
+.select("*")
+.eq("package_id", packageId);
+
+let obj = {};
+
+rulesData?.forEach(r=>{
+obj[norm(r.category)] = r.max_select;
+});
+
+setRules(obj);
+
 }
 
-if(menu!=="custom" && selected.length>=limit){
-Alert.alert("Limit reached","You can choose only "+limit+" items");
-return;
+// 🔥 GROUP
+const grouped = useMemo(()=>{
+
+let obj = {};
+
+items.forEach(item=>{
+
+const key = norm(item.category);
+
+if(!obj[key]){
+obj[key] = [];
 }
 
-setSelected([...selected,item]);
-
-};
-
-/* PRICE CALCULATION */
-
-const calculatePrice=()=>{
-
-if(menu==="veg") return 150;
-if(menu==="nonveg") return 200;
-
-let price=0;
-
-selected.forEach(i=>{
-
-const name=i.toLowerCase();
-
-if(name.includes("chicken")||name.includes("fish")) price+=40;
-else if(
-name.includes("drink")||
-name.includes("juice")||
-name.includes("milk")||
-name.includes("chaas")
-) price+=20;
-else price+=25;
+obj[key].push(item);
 
 });
 
-return price;
+return obj;
 
-};
+},[items]);
 
-/* BUTTON ENABLE LOGIC */
+// 🔥 SORT
+const sortedCategories =
+CATEGORY_ORDER.filter(
+cat => grouped[cat]
+);
 
-const readyToContinue =
-menu==="custom"
-? selected.length>0
-: selected.length===limit;
+// 🔥 TOGGLE
+function toggleItem(cat,id){
 
-/* SECTION UI */
+const limit = rules[cat] || 0;
 
-const renderSection=(title,items)=>(
+const current = selected[cat] || [];
 
-<View style={styles.section}>
+if(current.includes(id)){
 
-<View style={styles.sectionHeader}>
-<Text style={styles.sectionTitle}>{title}</Text>
+setSelected({
+...selected,
+[cat]: current.filter(i=>i!==id)
+});
+
+return;
+}
+
+if(current.length >= limit){
+
+Alert.alert(
+"Limit Reached",
+`Only ${limit} items allowed`
+);
+
+return;
+}
+
+setSelected({
+...selected,
+[cat]: [...current,id]
+});
+
+}
+
+// 🔥 CHECK
+const allSelected =
+sortedCategories.every(cat=>{
+return (
+(selected[cat]?.length || 0)
+=== rules[cat]
+);
+});
+
+// 🔥 PROCEED
+function handleProceed(){
+
+  if(!allSelected){
+
+    Alert.alert(
+      "Complete Selection",
+      "Please select all required items"
+    );
+
+    return;
+  }
+
+  console.log("SELECTED:", selected);
+
+  // 🔥 PREVIOUS VEG IDS
+  let previous = [];
+
+  try{
+
+    previous = JSON.parse(
+      params.selectedVegItems || "[]"
+    );
+
+  }catch{}
+
+  // 🔥 CURRENT IDS
+  const current =
+    Object.values(selected).flat();
+
+  // 🔥 FINAL IDS
+  const finalItems = [
+    ...new Set([
+      ...previous,
+      ...current
+    ])
+  ];
+
+  // 🔥 VEG → NONVEG
+  if(step === "veg"){
+
+    router.push({
+
+      pathname:"/snackItemSelection",
+
+      params:{
+
+        ...params,
+
+        step:"nonveg",
+
+        // 🔥 IMPORTANT
+        nonVegPackageId:
+        params.nonVegPackageId,
+
+        nonVegPackageName:
+        params.nonVegPackageName,
+
+        nonVegPackagePrice:
+        params.nonVegPackagePrice,
+
+        // 🔥 VEG IDS
+        selectedVegItems:
+        JSON.stringify(
+          Object.values(selected).flat()
+        ),
+
+        // 🔥 VEG CATEGORY OBJECT
+        vegSelectedItems:
+        JSON.stringify(selected),
+
+        vegBoxes,
+        nonVegBoxes
+      }
+    });
+
+    return;
+  }
+
+  // 🔥 FINAL SUMMARY
+  router.push({
+
+    pathname:"/snackSummary",
+
+    params:{
+
+      ...params,
+eventDate:
+params.eventDate,
+
+eventTime:
+params.eventTime,
+
+eventType:
+params.eventType,
+
+mealType:
+params.mealType,
+
+deliveryAddress:
+params.deliveryAddress,
+
+city:
+params.city,
+
+state:
+params.state,
+      // 🔥 IMPORTANT
+      orderType:"snackbox",
+
+      // 🔥 ALL IDS
+      selectedItems:
+      JSON.stringify(finalItems),
+
+      // 🔥 VEG CATEGORY OBJECT
+      vegSelectedItems:
+      params.vegSelectedItems,
+
+      // 🔥 NONVEG CATEGORY OBJECT
+      nonVegSelectedItems:
+      JSON.stringify(selected),
+
+      vegBoxes,
+      nonVegBoxes,
+
+      vegPackagePrice:
+      params.vegPackagePrice,
+
+      nonVegPackagePrice:
+      params.nonVegPackagePrice
+    }
+  });
+
+}
+
+return(
+
+<SafeAreaView style={styles.container}>
+
+<ScrollView
+showsVerticalScrollIndicator={false}
+contentContainerStyle={{
+paddingBottom:40
+}}
+>
+
+<View style={{height:60}} />
+
+{/* TITLE */}
+<Text style={styles.title}>
+{step==="veg"
+? "🌿 Veg Snack Selection"
+: "🍗 Non-Veg Snack Selection"}
+</Text>
+
+{/* PACKAGE */}
+<View style={styles.packageCard}>
+
+<Text style={styles.packageTitle}>
+{packageName}
+</Text>
+
+<Text style={styles.packagePrice}>
+₹{packagePrice} per box
+</Text>
+
+<Text style={styles.packageSub}>
+Choose snack items from package
+</Text>
+
 </View>
 
+{/* CATEGORIES */}
+{sortedCategories.map(cat=>{
+
+const limit = rules[cat] || 0;
+
+const count =
+selected[cat]?.length || 0;
+
+const title =
+cat.charAt(0).toUpperCase() +
+cat.slice(1);
+
+return(
+
+<View
+key={cat}
+style={{marginBottom:22}}
+>
+
+{/* HEADER */}
+<View style={styles.sectionHeader}>
+
+<Text style={styles.sectionTitle}>
+{title} ({count}/{limit})
+</Text>
+
+</View>
+
+{/* GRID */}
 <View style={styles.grid}>
 
-{items.map(item=>{
+{grouped[cat].map((item,index)=>{
 
-const checked=selected.includes(item);
+const isSelected =
+selected[cat]?.includes(item.id);
+
+const isVeg =
+item.food_type==="veg";
 
 return(
 
 <TouchableOpacity
-key={item}
-style={styles.gridItem}
-onPress={()=>toggle(item)}
+key={item.id}
+activeOpacity={0.9}
+style={[
+
+styles.itemCard,
+
+isSelected &&
+styles.selectedCard,
+
+{
+marginRight:
+index % 3 !== 2
+? 6
+: 0
+}
+
+]}
+onPress={()=>
+toggleItem(cat,item.id)
+}
 >
 
-<Text style={styles.itemText}>{item}</Text>
+{/* IMAGE */}
+<Image
+source={{
+uri:
+item.image_url ||
+"https://via.placeholder.com/150"
+}}
+style={styles.image}
+/>
 
+
+
+{/* NAME */}
+<Text style={styles.itemName}>
+{item.name}
+</Text>
+
+{/* PRICE */}
+<Text style={styles.itemPrice}>
+₹{item.price}
+</Text>
+
+{/* CHECK */}
 <Ionicons
-name={checked?"checkbox":"square-outline"}
+name={
+isSelected
+? "checkbox"
+: "square-outline"
+}
 size={18}
+color={
+isSelected
+? "#16A34A"
+: "#666"
+}
 />
 
 </TouchableOpacity>
@@ -158,76 +468,34 @@ size={18}
 
 );
 
-/* NAVIGATION */
+})}
 
-const handleContinue=()=>{
-
-router.push({
-pathname:"/snackSummary",
-params:{
-...params,
-menu,
-items:JSON.stringify(selected),
-boxPrice:calculatePrice()
-}
-});
-
-};
-
-return(
-
-<View style={styles.container}>
-
-<ScrollView showsVerticalScrollIndicator={false}>
-
-<Text style={styles.title}>
-{menu==="custom"
-? "Custom Snack Selection"
-: menu==="veg"
-? "Veg Snack Selection"
-: "Non-Veg Snack Selection"}
-</Text>
-
-<Text style={styles.price}>
-₹ {calculatePrice()} per box
-</Text>
-
-{/* TOTAL COUNTER */}
-
-{menu!=="custom" && (
-<Text style={styles.counter}>
-Choose Items ({selected.length}/{limit})
-</Text>
-)}
-
-{renderSection("Snacks",snackItems)}
-
-{renderSection("Beverages",beverages)}
-
-<View style={styles.footer}>
-<Text>Sauce & Tissue Included</Text>
-</View>
-
+{/* BUTTON */}
 <TouchableOpacity
+activeOpacity={0.9}
+disabled={!allSelected}
 style={[
-styles.button,
-!readyToContinue && {opacity:0.5}
+styles.proceedBtn,
+!allSelected && {
+opacity:0.5
+}
 ]}
-disabled={!readyToContinue}
-onPress={handleContinue}
+onPress={handleProceed}
 >
 
-<Text style={styles.buttonText}>
-Continue
+<Text style={styles.proceedText}>
+{step==="veg"
+? "Continue to Non-Veg"
+: "Continue to Summary"}
 </Text>
 
 </TouchableOpacity>
 
-<View style={{height:40}}/>
+<View style={{height:20}} />
 
 </ScrollView>
 
-</View>
+</SafeAreaView>
 
 );
 
@@ -237,83 +505,139 @@ const styles = StyleSheet.create({
 
 container:{
 flex:1,
-backgroundColor:"#F8F2E6",
-paddingHorizontal:20
+backgroundColor:"#F4F4F4"
 },
 
 title:{
-marginTop:80,
-fontSize:22,
-fontWeight:"bold",
-textAlign:"center"
-},
-
-price:{
+fontSize:24,
+fontWeight:"900",
 textAlign:"center",
-fontSize:18,
-marginVertical:10
+marginBottom:20,
+color:"#111"
 },
 
-counter:{
+packageCard:{
+backgroundColor:"#fff",
+marginHorizontal:12,
+padding:18,
+borderRadius:22,
+marginBottom:26,
+
+shadowColor:"#000",
+shadowOpacity:0.08,
+shadowRadius:8,
+shadowOffset:{
+width:0,
+height:4
+},
+
+elevation:4
+},
+
+packageTitle:{
+fontSize:20,
+fontWeight:"900",
 textAlign:"center",
-fontSize:16,
-fontWeight:"600",
-marginBottom:10
+marginBottom:5,
+color:"#111"
 },
 
-section:{
-marginTop:25
+packagePrice:{
+fontSize:15,
+fontWeight:"800",
+textAlign:"center",
+marginBottom:4,
+color:"#EAB308"
+},
+
+packageSub:{
+textAlign:"center",
+fontSize:13,
+color:"#666"
 },
 
 sectionHeader:{
-backgroundColor:"#F4C542",
-alignSelf:"center",
-paddingHorizontal:15,
-paddingVertical:6,
-borderRadius:6,
-marginBottom:15
+backgroundColor:"#EEF2FF",
+paddingVertical:10,
+borderRadius:14,
+marginHorizontal:12,
+marginBottom:12,
+alignItems:"center"
 },
 
 sectionTitle:{
-fontWeight:"600"
+fontSize:16,
+fontWeight:"900",
+color:"#4338CA"
 },
 
 grid:{
 flexDirection:"row",
 flexWrap:"wrap",
-justifyContent:"space-between"
+paddingHorizontal:12
 },
 
-gridItem:{
-flexDirection:"row",
-justifyContent:"space-between",
+itemCard:{
+width:ITEM_WIDTH,
+backgroundColor:"#fff",
+borderRadius:18,
+padding:10,
+marginBottom:10,
+
+shadowColor:"#000",
+shadowOpacity:0.08,
+shadowRadius:8,
+shadowOffset:{
+width:0,
+height:4
+},
+
+elevation:4,
+
+alignItems:"center"
+},
+
+selectedCard:{
+borderWidth:2,
+borderColor:"#16A34A",
+backgroundColor:"#F0FDF4"
+},
+
+image:{
+width:70,
+height:70,
+borderRadius:14,
+marginBottom:8
+},
+
+itemName:{
+fontSize:12,
+fontWeight:"700",
+textAlign:"center",
+marginBottom:6,
+color:"#222"
+},
+
+itemPrice:{
+fontSize:13,
+fontWeight:"900",
+marginBottom:6,
+color:"#111"
+},
+
+proceedBtn:{
+backgroundColor:"#F7B500",
+marginHorizontal:width*0.14,
+paddingVertical:18,
+borderRadius:40,
 alignItems:"center",
-width:"48%",
-paddingVertical:12,
-borderBottomWidth:0.5,
-borderColor:"#ccc"
+marginTop:20
 },
 
-itemText:{
-fontSize:13
-},
-
-footer:{
-marginTop:25,
-alignItems:"center"
-},
-
-button:{
-backgroundColor:"#F4C542",
-marginTop:25,
-padding:15,
-borderRadius:30,
-alignItems:"center"
-},
-
-buttonText:{
-fontWeight:"bold",
-fontSize:16
+proceedText:{
+fontSize:16,
+fontWeight:"900",
+color:"#fff"
 }
 
 });

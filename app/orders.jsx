@@ -1,8 +1,6 @@
-import { useLocalSearchParams } from "expo-router";
+import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
-  Dimensions,
-  Linking,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -12,259 +10,730 @@ import {
 } from "react-native";
 import { supabase } from "../lib/supabase";
 
-const { width } = Dimensions.get("window");
-
 export default function Orders() {
 
-const { phone } = useLocalSearchParams();
-const [orders, setOrders] = useState([]);
+  const router = useRouter();
 
-useEffect(() => {
-if (phone) fetchOrders();
-}, [phone]);
+  const [orders, setOrders] = useState([]);
 
-const fetchOrders = async () => {
+  useEffect(() => {
+    fetchOrders();
+  }, []);
 
-const { data, error } = await supabase
-.from("orders")
-.select("*")
-.eq("user_phone", phone)
-.order("created_at", { ascending: false });
+  async function fetchOrders() {
 
-if (error) {
-console.log("Fetch error:", error);
-return;
+    const { data: ordersData, error } = await supabase
+      .from("orders_users")
+      .select("*")
+      .order("id", { ascending: false });
+
+    if (error || !ordersData) {
+      console.log(error);
+      return;
+    }
+
+    // 🔥 FETCH ORDER ITEMS
+    for (let order of ordersData) {
+
+      const { data: itemsData } = await supabase
+        .from("order_items")
+        .select(`
+          *,
+          items(
+            id,
+            name,
+            category,
+            food_type
+          )
+        `)
+        .eq("order_id", order.id);
+
+      order.itemsList = itemsData || [];
+    }
+
+    setOrders(ordersData);
+  }
+
+  // 🔥 GROUP CATEGORY
+  function groupByCategory(items = []) {
+
+    let grouped = {};
+
+    items.forEach(item => {
+
+      const category =
+        item?.items?.category || "Others";
+
+      if (!grouped[category]) {
+        grouped[category] = [];
+      }
+
+      grouped[category].push(item);
+    });
+
+    return grouped;
+  }
+
+  // 🔥 ORDER TYPE
+  function getOrderType(type){
+
+    if(type === "partybox"){
+      return "🎉 Party Box";
+    }
+
+    if(type === "mealbox"){
+      return "🍱 Meal Box";
+    }
+
+    if(type === "snackbox"){
+      return "🍟 Snacks Box";
+    }
+
+    return "🍽 Catering";
+  }
+
+  return (
+
+    <SafeAreaView style={styles.container}>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingBottom: 30
+        }}
+      >
+
+        <Text style={styles.pageTitle}>
+          My Orders
+        </Text>
+
+        {orders.map(order => {
+
+          const vegPlates =
+            order.veg_plates || 0;
+
+          const nonVegPlates =
+            order.nonveg_plates || 0;
+
+          const allItems =
+            order.itemsList || [];
+
+          // 🔥 VEG ITEMS
+          const vegItems =
+            allItems.filter(item => {
+
+              const category =
+                item?.items?.category
+                  ?.toLowerCase()
+                  ?.replaceAll(" ", "");
+
+              return (
+                item?.items?.food_type === "veg"
+                ||
+                category === "beverages"
+                ||
+                category === "desserts"
+              );
+            });
+
+          // 🔥 NONVEG ITEMS
+          const nonVegItems =
+            allItems.filter(item => {
+
+              const category =
+                item?.items?.category
+                  ?.toLowerCase()
+                  ?.replaceAll(" ", "");
+
+              return (
+                item?.items?.food_type === "nonveg"
+                ||
+                category === "beverages"
+                ||
+                category === "desserts"
+              );
+            });
+
+          const vegGrouped =
+            groupByCategory(vegItems);
+
+          const nonVegGrouped =
+            groupByCategory(nonVegItems);
+
+          return (
+
+            <View
+              key={order.id}
+              style={styles.card}
+            >
+
+              {/* 🔥 TOP */}
+              <View style={styles.topRow}>
+
+                <View>
+
+                  <Text style={styles.orderType}>
+                    {getOrderType(order.order_type)}
+                  </Text>
+
+                  <Text style={styles.orderId}>
+                    Order #{order.id}
+                  </Text>
+
+                </View>
+
+                <View style={styles.statusBox}>
+
+                  <Text style={styles.status}>
+                    {order.status || "Pending"}
+                  </Text>
+
+                </View>
+
+              </View>
+
+              {/* 🔥 EVENT + DELIVERY DETAILS */}
+<View style={styles.infoCard}>
+
+  <View style={styles.infoColumns}>
+
+    {/* 🔥 LEFT */}
+    <View style={styles.infoColumn}>
+
+      <Text style={styles.infoHeading}>
+        Event Details
+      </Text>
+
+      <RowText
+        label="📅 Date"
+        value={
+          order.event_date
+          ? new Date(
+              order.event_date
+            ).toDateString()
+          : "-"
+        }
+      />
+
+      <RowText
+        label="⏰ Time"
+        value={order.event_time || "-"}
+      />
+
+      <RowText
+        label="🎉 Occasion"
+        value={order.event_type || "-"}
+      />
+
+      <RowText
+        label="🍽 Meal"
+        value={order.meal_type || "-"}
+      />
+
+    </View>
+
+    {/* 🔥 RIGHT */}
+    <View style={styles.infoColumn}>
+
+      <Text style={styles.infoHeading}>
+        Delivery Details
+      </Text>
+
+      <RowText
+        label="📍 Address"
+        value={
+          order.delivery_address || "-"
+        }
+      />
+
+      <RowText
+        label="🏙 City"
+        value={order.city || "-"}
+      />
+
+      <RowText
+        label="🗺 State"
+        value={order.state || "-"}
+      />
+
+      <RowText
+        label="📦 Status"
+        value={order.status || "-"}
+      />
+
+    </View>
+
+  </View>
+
+</View>
+
+              {/* 🔥 PLATES */}
+              <View style={styles.platesRow}>
+
+                <View style={styles.smallBadgeGreen}>
+                  <Text style={styles.smallBadgeText}>
+                    🌿 {vegPlates}
+                  </Text>
+                </View>
+
+                <View style={styles.smallBadgeRed}>
+                  <Text style={styles.smallBadgeText}>
+                    🍗 {nonVegPlates}
+                  </Text>
+                </View>
+
+                <View style={styles.smallBadgeBlue}>
+                  <Text style={styles.smallBadgeText}>
+                    Total {vegPlates + nonVegPlates}
+                  </Text>
+                </View>
+
+              </View>
+
+              {/* 🔥 VEG PACKAGE */}
+              <View style={styles.packageBox}>
+
+                <View style={styles.packageHeader}>
+
+                  <Text style={styles.vegTitle}>
+                    🌿 {order.veg_package}
+                  </Text>
+
+                  <Text style={styles.packagePlate}>
+                    {vegPlates} Plates
+                  </Text>
+
+                </View>
+
+                {Object.keys(vegGrouped).map(category => (
+
+                  <View
+                    key={category}
+                    style={styles.categoryBlock}
+                  >
+
+                    <Text style={styles.categoryTitle}>
+                      {category}
+                    </Text>
+
+                    <View style={styles.grid}>
+
+                      {vegGrouped[category].map(item => (
+
+                        <View
+                          key={item.id}
+                          style={styles.itemChip}
+                        >
+
+                          <Text style={styles.chipText}>
+                            {item.items?.name}
+                          </Text>
+
+                        </View>
+
+                      ))}
+
+                    </View>
+
+                  </View>
+
+                ))}
+
+              </View>
+
+              {/* 🔥 NONVEG PACKAGE */}
+              <View style={styles.packageBox}>
+
+                <View style={styles.packageHeader}>
+
+                  <Text style={styles.nonVegTitle}>
+                    🍗 {order.nonveg_package}
+                  </Text>
+
+                  <Text style={styles.packagePlate}>
+                    {nonVegPlates} Plates
+                  </Text>
+
+                </View>
+
+                {Object.keys(nonVegGrouped).map(category => (
+
+                  <View
+                    key={category}
+                    style={styles.categoryBlock}
+                  >
+
+                    <Text style={styles.categoryTitle}>
+                      {category}
+                    </Text>
+
+                    <View style={styles.grid}>
+
+                      {nonVegGrouped[category].map(item => (
+
+                        <View
+                          key={item.id}
+                          style={styles.itemChip}
+                        >
+
+                          <Text style={styles.chipText}>
+                            {item.items?.name}
+                          </Text>
+
+                        </View>
+
+                      ))}
+
+                    </View>
+
+                  </View>
+
+                ))}
+
+              </View>
+
+              {/* 🔥 BILL */}
+              <View style={styles.billBox}>
+
+                <Text style={styles.billTitle}>
+                  Payment Summary
+                </Text>
+
+                <Row
+                  label="Veg Total"
+                  value={order.veg_total}
+                />
+
+                <Row
+                  label="Non-Veg Total"
+                  value={order.nonveg_total}
+                />
+
+                <Row
+                  label="GST"
+                  value={order.gst}
+                />
+
+                <Row
+                  label="Delivery"
+                  value={order.delivery_charge}
+                />
+
+                <View style={styles.divider} />
+
+                <Row
+                  label="Grand Total"
+                  value={order.grand_total}
+                  bold
+                />
+
+              </View>
+
+              {/* 🔥 DOWNLOAD */}
+              <TouchableOpacity
+                style={styles.invoiceBtn}
+                activeOpacity={0.9}
+                onPress={() => {
+
+                  router.push({
+                    pathname:"/invoice",
+                    params:{
+                      order:
+                      JSON.stringify(order)
+                    }
+                  });
+
+                }}
+              >
+
+                <Text style={styles.invoiceBtnText}>
+                  ⬇ Download Invoice
+                </Text>
+
+              </TouchableOpacity>
+
+            </View>
+
+          );
+
+        })}
+
+      </ScrollView>
+
+    </SafeAreaView>
+
+  );
 }
 
-if (data) setOrders(data);
+// 🔥 ROW
+function Row({ label, value, bold }) {
 
-};
+  return (
 
-const getStatusColor = (status) => {
+    <View style={styles.row}>
 
-if (status === "Completed") return "green";
-if (status === "Cancelled") return "red";
-if (status === "Confirmed") return "#2E7D32";
+      <Text style={{
+        fontSize: 12,
+        fontWeight: bold ? "900" : "700"
+      }}>
+        {label}
+      </Text>
 
-return "#F57C00";
+      <Text style={{
+        fontSize: 12,
+        fontWeight: bold ? "900" : "700"
+      }}>
+        ₹{value || 0}
+      </Text>
 
-};
+    </View>
 
-const openInvoice = (url) => {
+  );
+}
 
-if (!url) return;
+// 🔥 INFO ROW
+function RowText({ label, value }) {
 
-const freshUrl = url + "?v=" + Date.now();
+  return (
 
-Linking.openURL(freshUrl);
+    <View style={{
+      marginBottom: 7
+    }}>
 
-};
+      <Text style={{
+        fontSize: 11,
+        fontWeight: "800",
+        color: "#666"
+      }}>
+        {label}
+      </Text>
 
-return (
+      <Text style={{
+        fontSize: 12,
+        fontWeight: "700",
+        color: "#111"
+      }}>
+        {value}
+      </Text>
 
-<SafeAreaView style={styles.safe}>
+    </View>
 
-<ScrollView
-contentContainerStyle={styles.container}
-showsVerticalScrollIndicator={false}
->
-
-<Text style={styles.title}>My Orders</Text>
-
-{orders.length === 0 && (
-<Text style={styles.noOrders}>No orders found</Text>
-)}
-
-{orders.map((order) => (
-
-<View key={order.id} style={styles.card}>
-
-<View style={styles.headerRow}>
-
-<Text style={styles.orderId}>
-Order #{order.invoice_number || order.id}
-</Text>
-
-<Text
-style={[
-styles.status,
-{ color: getStatusColor(order.status) },
-]}
->
-{order.status}
-</Text>
-
-</View>
-
-{/* Invoice */}
-
-{order.invoice_url ? (
-
-<TouchableOpacity
-style={styles.invoiceBtn}
-onPress={() => openInvoice(order.invoice_url)}
->
-
-<Text style={styles.invoiceText}>
-Download Invoice
-</Text>
-
-</TouchableOpacity>
-
-) : (
-
-<Text style={styles.noInvoice}>
-Invoice not generated yet
-</Text>
-
-)}
-
-<Text>
-Date: {new Date(order.event_date).toLocaleDateString()}
-</Text>
-
-<Text>
-Time: {order.event_time}
-</Text>
-
-<Text style={styles.section}>Veg Package</Text>
-
-<Text>
-{order.veg_package} - {order.veg_plates} plates
-</Text>
-
-<Text>₹{order.veg_total}</Text>
-
-<Text style={styles.section}>Non-Veg Package</Text>
-
-<Text>
-{order.nonveg_package} - {order.nonveg_plates} plates
-</Text>
-
-<Text>₹{order.nonveg_total}</Text>
-
-<View style={styles.divider} />
-
-<Text>Delivery: ₹{order.delivery_charge}</Text>
-
-<Text>GST: ₹{order.gst}</Text>
-
-<Text>Discount: ₹{order.discount}</Text>
-
-<Text style={styles.total}>
-Grand Total: ₹{order.grand_total}
-</Text>
-
-<Text>Advance Paid: ₹{order.advance_paid}</Text>
-
-<Text>Remaining: ₹{order.remaining_amount}</Text>
-
-<Text style={styles.created}>
-Ordered On:{" "}
-{order.created_at
-? new Date(order.created_at).toLocaleString()
-: ""}
-</Text>
-
-</View>
-
-))}
-
-</ScrollView>
-
-</SafeAreaView>
-
-);
-
+  );
 }
 
 const styles = StyleSheet.create({
 
-safe:{
-flex:1,
-backgroundColor:"#F4F4F6"
-},
-
-container:{
-paddingHorizontal:width*0.05,
-paddingBottom:40
-},
-
-title:{
-fontSize:22,
-textAlign:"center",
-fontWeight:"bold",
-marginTop:80,
-marginBottom:20
-},
-
-noOrders:{
-textAlign:"center",
-color:"gray"
-},
-
-card:{
-backgroundColor:"#fff",
-padding:15,
-borderRadius:15,
-marginBottom:20
-},
-
-headerRow:{
+  container: {
+    flex: 1,
+    backgroundColor: "#F5F7FB"
+  },
+infoColumns:{
 flexDirection:"row",
-justifyContent:"space-between",
+justifyContent:"space-between"
+},
+
+infoColumn:{
+flex:1
+},
+
+infoHeading:{
+fontSize:14,
+fontWeight:"900",
 marginBottom:10,
-flexWrap:"wrap"
+color:"#C2410C"
 },
+  pageTitle: {
+    fontSize: 24,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 60,
+    marginBottom: 18,
+    color: "#111"
+  },
 
-orderId:{
-fontWeight:"bold",
-fontSize:16
-},
+  card: {
+    backgroundColor: "#fff",
+    marginHorizontal: 12,
+    marginBottom: 16,
+    borderRadius: 20,
+    padding: 14,
+    elevation: 4
+  },
 
-status:{
-fontWeight:"bold"
-},
+  topRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center"
+  },
 
-invoiceBtn:{
-backgroundColor:"#4CAF50",
-padding:12,
-borderRadius:8,
-marginBottom:10,
-alignItems:"center"
-},
+  orderType: {
+    fontSize: 17,
+    fontWeight: "900",
+    color: "#111827"
+  },
 
-invoiceText:{
-color:"#fff",
-fontWeight:"bold"
-},
+  orderId: {
+    fontSize: 11,
+    color: "#666",
+    marginTop: 3
+  },
 
-noInvoice:{
-color:"gray",
-marginBottom:10
-},
+  statusBox: {
+    backgroundColor: "#FEF3C7",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20
+  },
 
-section:{
-marginTop:10,
-fontWeight:"bold"
-},
+  status: {
+    fontSize: 11,
+    fontWeight: "900",
+    color: "#B45309"
+  },
 
-divider:{
-height:1,
-backgroundColor:"#ddd",
-marginVertical:10
-},
+  infoCard: {
+    backgroundColor: "#FFF7ED",
+    padding: 12,
+    borderRadius: 14,
+    marginTop: 12
+  },
 
-total:{
-fontSize:16,
-fontWeight:"bold",
-marginTop:10
-},
+  platesRow: {
+    flexDirection: "row",
+    marginTop: 12,
+    marginBottom: 8
+  },
 
-created:{
-marginTop:10,
-fontSize:12,
-color:"gray"
-}
+  smallBadgeGreen: {
+    backgroundColor: "#DCFCE7",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 20,
+    marginRight: 6
+  },
+
+  smallBadgeRed: {
+    backgroundColor: "#FEE2E2",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 20,
+    marginRight: 6
+  },
+
+  smallBadgeBlue: {
+    backgroundColor: "#DBEAFE",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 20
+  },
+
+  smallBadgeText: {
+    fontSize: 11,
+    fontWeight: "900",
+    color: "#111"
+  },
+
+  packageBox: {
+    marginTop: 12
+  },
+
+  packageHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 8
+  },
+
+  vegTitle: {
+    fontSize: 15,
+    fontWeight: "900",
+    color: "#15803D",
+    flex: 1
+  },
+
+  nonVegTitle: {
+    fontSize: 15,
+    fontWeight: "900",
+    color: "#DC2626",
+    flex: 1
+  },
+
+  packagePlate: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#555"
+  },
+
+  categoryBlock: {
+    marginBottom: 10
+  },
+
+  categoryTitle: {
+    fontSize: 13,
+    fontWeight: "900",
+    color: "#7C2D12",
+    marginBottom: 6,
+    textTransform: "capitalize"
+  },
+
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap"
+  },
+
+  itemChip: {
+    backgroundColor: "#F3F4F6",
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 10,
+    marginRight: 6,
+    marginBottom: 6
+  },
+
+  chipText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#111827"
+  },
+
+  billBox: {
+    marginTop: 12,
+    backgroundColor: "#F9FAFB",
+    padding: 12,
+    borderRadius: 14
+  },
+
+  billTitle: {
+    fontSize: 14,
+    fontWeight: "900",
+    marginBottom: 8,
+    color: "#111827"
+  },
+
+  row: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginVertical: 4
+  },
+
+  divider: {
+    height: 1,
+    backgroundColor: "#E5E7EB",
+    marginVertical: 8
+  },
+
+  invoiceBtn: {
+    backgroundColor: "#2563EB",
+    paddingVertical: 14,
+    borderRadius: 16,
+    alignItems: "center",
+    marginTop: 14
+  },
+
+  invoiceBtnText: {
+    color: "#fff",
+    fontWeight: "900",
+    fontSize: 14
+  }
 
 });

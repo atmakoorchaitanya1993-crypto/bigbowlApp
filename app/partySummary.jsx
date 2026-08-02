@@ -1,60 +1,159 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
 import {
-    Dimensions,
-    SafeAreaView,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
 } from "react-native";
+import { supabase } from "../lib/supabase";
 
-const { width } = Dimensions.get("window");
-
-export default function OrderSummary(){
+export default function PartySummary(){
 
 const router = useRouter();
 const params = useLocalSearchParams();
 
-const vegPlates = Number(params.vegPlates || 0);
-const nonVegPlates = Number(params.nonVegPlates || 0);
+// 🔥 SETTINGS
+const [settings,setSettings] = useState({
+  gst:5,
+  platform_fee:20,
+  delivery_fee:40
+});
 
-const vegPackage = params.vegPackage || "";
-const nonVegPackage = params.nonVegPackage || "";
+useEffect(()=>{
+loadSettings();
+},[]);
 
-const getPrice = (pkg,type)=>{
+async function loadSettings(){
 
-const name = pkg.toLowerCase();
+const { data } = await supabase
+.from("app_settings")
+.select("*")
+.limit(1)
+.single();
 
-if(type==="veg"){
-if(name.includes("Classic")) return 300;
-if(name.includes("Deluxe")) return 550;
-if(name.includes("Royal")) return 800;
+if(data){
+setSettings(data);
 }
 
-if(type==="nonveg"){
-if(name.includes("Classic")) return 400;
-if(name.includes("Deluxe")) return 650;
-if(name.includes("Royal")) return 900;
 }
 
-return 0;
-};
+// 🔥 ORDER TYPE
+const orderType = "partybox";
 
-const vegPrice = getPrice(vegPackage,"veg");
-const nonVegPrice = getPrice(nonVegPackage,"nonveg");
+// 🔥 PACKAGE DATA
+const vegPackageName =
+params.vegPackageName || "";
 
-const vegAmount = vegPrice * vegPlates;
-const nonVegAmount = nonVegPrice * nonVegPlates;
+const nonVegPackageName =
+params.nonVegPackageName || "";
+console.log("PARAMS:", params);
 
-const subTotal = vegAmount + nonVegAmount;
+const vegPrice =
+parseFloat(
+params.vegPackagePrice ||
+params.vegPrice ||
+0
+);
 
-const delivery = 1500;
+const nonVegPrice =
+parseFloat(
+params.nonVegPackagePrice ||
+params.nonVegPrice ||
+0
+);
 
-const gst = Math.round((subTotal + delivery) * 0.18);
-const discount = Math.round((subTotal + delivery) * 0.15);
+// 🔥 PLATES
+const vegPlates =
+Number(params.vegPlates || 0);
 
-const totalCost = subTotal + delivery + gst - discount;
+const nonVegPlates =
+Number(params.nonVegPlates || 0);
+
+// 🔥 TOTALS
+// 🔥 PACKAGE TOTALS
+const vegTotal =
+vegPrice > 0
+? vegPrice * vegPlates
+: 0;
+
+const nonVegTotal =
+nonVegPrice > 0
+? nonVegPrice * nonVegPlates
+: 0;
+
+// 🔥 SUBTOTAL
+const subtotal =
+vegTotal + nonVegTotal;
+
+// 🔥 gst// 🔥 GST
+const gstPercent =
+Number(settings.gst || 0);
+
+const gst =
+Math.round(
+(subtotal * gstPercent) / 100
+);
+
+// 🔥 FEES
+const platformFee =
+subtotal > 0
+? Number(settings.platform_fee || 0)
+: 0;
+
+const deliveryFee =
+subtotal > 0
+? Number(settings.delivery_fee || 0)
+: 0;
+
+// 🔥 FINAL TOTAL
+const total =
+subtotal +
+gst +
+platformFee +
+deliveryFee;
+
+// 🔥 TOTAL PLATES
+const totalPlates =
+vegPlates + nonVegPlates;
+
+// 🔥 VEG ITEMS
+const vegItems = useMemo(()=>{
+
+try{
+
+const parsed =
+JSON.parse(
+params.vegSelectedItems || "{}"
+);
+
+return Object.values(parsed).flat();
+
+}catch{
+return [];
+}
+
+},[]);
+
+// 🔥 NONVEG ITEMS
+const nonVegItems = useMemo(()=>{
+
+try{
+
+const parsed =
+JSON.parse(
+params.nonVegSelectedItems || "{}"
+);
+
+return Object.values(parsed).flat();
+
+}catch{
+return [];
+}
+
+},[]);
 
 return(
 
@@ -62,95 +161,176 @@ return(
 
 <ScrollView
 showsVerticalScrollIndicator={false}
-contentContainerStyle={{paddingBottom:40}}
+contentContainerStyle={{
+padding:14,
+paddingBottom:30
+}}
 >
 
-<Text style={styles.title}>Checkout</Text>
+{/* 🔥 TYPE */}
+<View style={styles.typeCard}>
 
+<Text style={styles.typeTitle}>
+🎉 Party Box
+</Text>
+
+<Text style={styles.typeSub}>
+Customized Party Catering
+</Text>
+
+</View>
+
+{/* 🔥 TITLE */}
+<Text style={styles.title}>
+Order Summary
+</Text>
+
+{/* 🔥 MEAL DETAILS */}
 <View style={styles.card}>
 
-<View style={styles.row}>
-<Text style={styles.label}>
-Veg Menu ({vegPackage}) ₹{vegPrice} × {vegPlates}
+<Text style={styles.sectionTitle}>
+Meal Details
 </Text>
 
-<Text style={styles.price}>
-₹{vegAmount.toLocaleString()}
+<Row
+label="Veg Plates"
+value={vegPlates}
+/>
+
+<Row
+label="Non-Veg Plates"
+value={nonVegPlates}
+/>
+
+<View style={styles.divider} />
+
+<Row
+label="Total Plates"
+value={totalPlates}
+bold
+/>
+
+</View>
+
+{/* 🔥 BILL */}
+<View style={styles.card}>
+
+<Text style={styles.sectionTitle}>
+Price Breakdown
 </Text>
-</View>
 
-<View style={styles.row}>
-<Text style={styles.label}>
-Non-Veg Menu ({nonVegPackage}) ₹{nonVegPrice} × {nonVegPlates}
-</Text>
+<Row
+label="Veg Total"
+value={`₹${vegTotal}`}
+/>
 
-<Text style={styles.price}>
-₹{nonVegAmount.toLocaleString()}
-</Text>
-</View>
+<Row
+label="Non-Veg Total"
+value={`₹${nonVegTotal}`}
+/>
 
-<View style={styles.divider}/>
+<Row
+label="Subtotal"
+value={`₹${subtotal}`}
+/>
 
-<View style={styles.row}>
-<Text style={styles.label}>Subtotal</Text>
-<Text style={styles.price}>₹{subTotal.toLocaleString()}</Text>
-</View>
+<Row
+label={`GST (${settings.gst}%)`}
+value={`₹${gst}`}
+/>
 
-<View style={styles.row}>
-<Text style={styles.label}>Delivery Charge</Text>
-<Text style={styles.price}>₹{delivery.toLocaleString()}</Text>
-</View>
+<Row
+label="Platform Fee"
+value={`₹${platformFee}`}
+/>
 
-<View style={styles.row}>
-<Text style={styles.label}>GST (18%)</Text>
-<Text style={styles.price}>₹{gst.toLocaleString()}</Text>
-</View>
+<Row
+label="Delivery Fee"
+value={`₹${deliveryFee}`}
+/>
 
-<View style={styles.row}>
-<Text style={styles.label}>Discount (15%)</Text>
-<Text style={[styles.price,{color:"red"}]}>
-- ₹{discount.toLocaleString()}
-</Text>
-</View>
+<View style={styles.divider} />
 
-<View style={styles.divider}/>
-
-<View style={styles.row}>
-<Text style={styles.totalText}>Total Payment</Text>
-<Text style={styles.totalText}>
-₹{totalCost.toLocaleString()}
-</Text>
-</View>
+<Row
+label="Grand Total"
+value={`₹${total}`}
+bold
+/>
 
 </View>
 
+{/* 🔥 PAY */}
 <TouchableOpacity
+activeOpacity={0.9}
 style={styles.payBtn}
-onPress={()=>router.push({
-pathname:"/cart",
+onPress={()=>{
+
+router.push({
+
+pathname:"/payment",
+
 params:{
-...params,
-type:"party",
+vegPackagePrice:
+params.vegPackagePrice,
+eventDate:
+params.eventDate,
 
-vegPackage,
-nonVegPackage,
+eventTime:
+params.eventTime,
 
-vegPrice,
-nonVegPrice,
+eventType:
+params.eventType,
 
+mealType:
+params.mealType,
+
+deliveryAddress:
+params.deliveryAddress,
+
+city:
+params.city,
+
+state:
+params.state,
+nonVegPackagePrice:
+params.nonVegPackagePrice,
+// 🔥 IMPORTANT
+orderType:"partybox",
+
+amount: total,
+
+// 🔥 PACKAGE
+vegPackageName,
+nonVegPackageName,
+
+vegPackageId:
+params.vegPackageId,
+
+nonVegPackageId:
+params.nonVegPackageId,
+
+// 🔥 PLATES
 vegPlates,
 nonVegPlates,
 
-deliveryCharge:delivery,
-gst,
-discount,
-grandTotal:totalCost
+// 🔥 IMPORTANT
+selectedItems:
+params.selectedItems,
+
+// 🔥 CATEGORY WISE
+vegSelectedItems:
+params.vegSelectedItems,
+
+nonVegSelectedItems:
+params.nonVegSelectedItems
 }
-})}
+});
+
+}}
 >
 
 <Text style={styles.payText}>
-Continue to Cart
+Proceed to Pay ₹{total}
 </Text>
 
 </TouchableOpacity>
@@ -163,70 +343,163 @@ Continue to Cart
 
 }
 
+// 🔥 ROW
+function Row({label,value,bold}){
+
+return(
+
+<View style={styles.row}>
+
+<Text style={{
+fontWeight:bold?"900":"700",
+fontSize:13,
+color:"#111"
+}}>
+{label}
+</Text>
+
+<Text style={{
+fontWeight:bold?"900":"700",
+fontSize:13,
+color:"#111"
+}}>
+{value}
+</Text>
+
+</View>
+
+);
+
+}
+
 const styles = StyleSheet.create({
 
 container:{
 flex:1,
-backgroundColor:"#F4F1ED",
-paddingHorizontal:width*0.05
+backgroundColor:"#F5F7FB"
 },
 
 title:{
-fontSize:26,
-fontWeight:"bold",
+fontSize:22,
+fontWeight:"900",
 textAlign:"center",
-marginTop:80,
-color:"#C89B00"
+marginBottom:14,
+color:"#111"
+},
+
+typeCard:{
+backgroundColor:"#fff",
+padding:14,
+borderRadius:18,
+alignItems:"center",
+marginBottom:14,
+marginTop:35,
+elevation:3
+},
+
+typeTitle:{
+fontSize:18,
+fontWeight:"900",
+color:"#C62828"
+},
+
+typeSub:{
+fontSize:12,
+color:"#666",
+marginTop:3
 },
 
 card:{
 backgroundColor:"#fff",
-borderRadius:15,
-padding:20,
-marginTop:25,
+padding:14,
+borderRadius:18,
+marginBottom:14,
 elevation:3
+},
+
+sectionTitle:{
+fontSize:15,
+fontWeight:"900",
+marginBottom:10,
+color:"#333"
+},
+
+packageHeader:{
+flexDirection:"row",
+justifyContent:"space-between",
+alignItems:"center",
+marginBottom:10
+},
+
+vegTitle:{
+fontSize:15,
+fontWeight:"900",
+color:"#15803D",
+flex:1
+},
+
+nonVegTitle:{
+fontSize:15,
+fontWeight:"900",
+color:"#DC2626",
+flex:1
+},
+
+plateBadge:{
+fontSize:11,
+fontWeight:"800",
+color:"#555"
+},
+
+itemsWrap:{
+flexDirection:"row",
+flexWrap:"wrap"
+},
+
+itemChip:{
+backgroundColor:"#F3F4F6",
+paddingHorizontal:9,
+paddingVertical:6,
+borderRadius:10,
+marginRight:6,
+marginBottom:6
+},
+
+itemText:{
+fontSize:11,
+fontWeight:"700",
+color:"#111827"
+},
+
+emptyText:{
+fontSize:12,
+color:"#999"
 },
 
 row:{
 flexDirection:"row",
 justifyContent:"space-between",
-marginVertical:8,
-flexWrap:"wrap"
-},
-
-label:{
-fontSize:14,
-flex:1
-},
-
-price:{
-fontSize:14,
-fontWeight:"600"
+marginVertical:5
 },
 
 divider:{
 height:1,
-backgroundColor:"#ddd",
-marginVertical:10
-},
-
-totalText:{
-fontSize:18,
-fontWeight:"bold"
+backgroundColor:"#E5E7EB",
+marginVertical:8
 },
 
 payBtn:{
-backgroundColor:"#F4C542",
-padding:16,
-borderRadius:30,
+backgroundColor:"#C62828",
+paddingVertical:15,
+borderRadius:16,
 alignItems:"center",
-marginTop:30,
-marginHorizontal:width*0.15
+marginTop:5
 },
 
 payText:{
-fontSize:18,
-fontWeight:"bold"
+color:"#fff",
+fontSize:15,
+fontWeight:"900"
 }
 
 });

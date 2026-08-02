@@ -1,216 +1,456 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-    Alert,
-    Dimensions,
-    SafeAreaView,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View
+  Alert,
+  Dimensions,
+  Image,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
 } from "react-native";
+import { supabase } from "../lib/supabase";
+
 
 const { width } = Dimensions.get("window");
+const ITEM_WIDTH = (width - 48) / 3;
 
 export default function MealItemSelection(){
 
 const router = useRouter();
 const params = useLocalSearchParams();
 
-const { vegPackage, nonVegPackage, step="veg", custom } = params;
+const step = params.step || "veg";
 
+// 🔥 PACKAGE
+const packageId =
+step==="veg"
+? params.vegPackageId
+: params.nonVegPackageId;
+
+const packageName =
+step==="veg"
+? params.vegPackageName
+: params.nonVegPackageName;
+
+const packagePrice =
+step==="veg"
+? params.vegPackagePrice
+: params.nonVegPackagePrice;
+
+// 🔥 STATES
+const [items,setItems] = useState([]);
+const [rules,setRules] = useState({});
 const [selected,setSelected] = useState({});
 
-/* PACKAGE LIMITS */
+// 🔥 NORMALIZE
+const norm = (v="")=>
+v.toLowerCase()
+.replaceAll(" ","")
+.replaceAll("_","");
 
-const packages = {
+// 🔥 CATEGORY ORDER
+const CATEGORY_ORDER = [
+"starters",
+"maincourse",
+"breads",
+"rice",
+"biryani",
+"beverages",
+"desserts"
+];
 
-Classicveg:{ limits:{ starters:1, main:2, breads:1, rice:1, desserts:1 }},
-Deluxeveg:{ limits:{ starters:2, main:3, breads:2, rice:1, desserts:1 }},
-Royalveg:{ limits:{ starters:3, main:4, breads:2, rice:2, desserts:2 }},
+useEffect(() => {
 
-Classicnonveg:{ limits:{ starters:1, main:2, breads:1, rice:1, desserts:1 }},
-Deluxenonveg:{ limits:{ starters:2, main:3, breads:2, rice:1, desserts:1 }},
-Royalnonveg:{ limits:{ starters:3, main:4, breads:2, rice:2, desserts:2 }}
+  // 🔥 RESET
+  setSelected({});
+  setItems([]);
+  setRules({});
 
-};
+  fetchData();
 
-const getPackageKey = ()=>{
-if(step==="veg") return (vegPackage || "Classic")+"veg";
-return (nonVegPackage || "Classic")+"nonveg";
-};
+  console.log("STEP:", step);
+  console.log("PACKAGE:", packageId);
 
-const limits = custom==="true" ? null : packages[getPackageKey()].limits;
+}, [step, packageId]);
 
-/* MENU DATA */
+async function fetchData(){
 
-const vegMenu = {
+// 🔥 PACKAGE ITEMS
+const { data: packageItems } = await supabase
+.from("package_items")
+.select("item_id")
+.eq("package_id", packageId);
 
-starters:["Paneer Tikka","Veg Seekh Kebab","Veg Manchurian","Corn Balls"],
+const ids =
+packageItems?.map(i=>i.item_id) || [];
 
-main:[
-"Paneer Butter Masala",
-"Dal Tadka",
-"Palak Paneer",
-"Veg Kolhapuri",
-"Malai Kofta",
-"Kadai Paneer"
-],
+// 🔥 ITEMS
+const { data: itemsData } = await supabase
+.from("items")
+.select("*")
+.in("id", ids);
 
-breads:["Butter Naan","Tandoori Roti","Garlic Naan"],
+setItems(itemsData || []);
 
-rice:["Jeera Rice","Peas Pulao","Veg Fried Rice"],
+// 🔥 RULES
+const { data: rulesData } = await supabase
+.from("package_rules")
+.select("*")
+.eq("package_id", packageId);
 
-desserts:["Gulab Jamun","Rasgulla","Ice Cream","Rasmalai"]
+let obj = {};
 
-};
+rulesData?.forEach(r=>{
+obj[norm(r.category)] = r.max_select;
+});
 
-const nonVegMenu = {
-
-starters:["Chicken Tikka","Fish Fry","Chicken 65"],
-
-main:[
-"Butter Chicken",
-"Mutton Rogan Josh",
-"Chicken Curry",
-"Egg Curry",
-"Chicken Masala"
-],
-
-breads:["Butter Naan","Rumali Roti"],
-
-rice:["Egg Fried Rice","Chicken Fried Rice"],
-
-desserts:["Ice Cream","Brownie"]
-
-};
-
-/* CUSTOM MIX */
-
-const menuData =
-custom==="true"
-? {
-starters:[...vegMenu.starters,...nonVegMenu.starters],
-main:[...vegMenu.main,...nonVegMenu.main],
-breads:[...vegMenu.breads,...nonVegMenu.breads],
-rice:[...vegMenu.rice,...nonVegMenu.rice],
-desserts:[...vegMenu.desserts,...nonVegMenu.desserts]
-}
-: step==="veg"
-? vegMenu
-: nonVegMenu;
-
-/* CAPITALIZE */
-
-const formatTitle = (text)=>{
-return text.charAt(0).toUpperCase()+text.slice(1);
-};
-
-/* ITEM SELECT */
-
-const toggleItem = (section,item)=>{
-
-const current = selected[section] || [];
-
-if(current.includes(item)){
-setSelected({...selected,[section]:current.filter(i=>i!==item)});
-return;
-}
-
-if(limits){
-
-const limit = limits[section];
-
-if(current.length>=limit){
-Alert.alert("Limit Reached","Choose only "+limit+" items");
-return;
-}
+setRules(obj);
 
 }
 
-setSelected({...selected,[section]:[...current,item]});
+// 🔥 GROUP
+const grouped = useMemo(()=>{
 
-};
+let obj = {};
 
-/* COUNT */
+items.forEach(item=>{
 
-const itemCount =
-Object.values(selected)
-.reduce((t,a)=>t+a.length,0);
+const key = norm(item.category);
 
-/* CUSTOM PRICE */
+if(!obj[key]){
+obj[key] = [];
+}
 
-const calculateCustomPrice = ()=>{
-
-let price = 0;
-
-Object.values(selected).forEach(arr=>{
-
-arr.forEach(item=>{
-
-const name = item.toLowerCase();
-
-if(name.includes("chicken")) price += 70;
-else if(name.includes("mutton")) price += 90;
-else if(name.includes("fish")) price += 80;
-else if(name.includes("egg")) price += 50;
-else price += 40;
+obj[key].push(item);
 
 });
 
+return obj;
+
+},[items]);
+
+// 🔥 SORT
+const sortedCategories =
+CATEGORY_ORDER.filter(
+cat => grouped[cat]
+);
+
+// 🔥 TOGGLE
+function toggleItem(cat,id){
+
+const limit = rules[cat] || 0;
+
+const current = selected[cat] || [];
+
+if(current.includes(id)){
+
+setSelected({
+...selected,
+[cat]: current.filter(i=>i!==id)
 });
 
-return price;
+return;
+}
 
-};
+if(current.length >= limit){
 
-/* CHECK COMPLETE */
+Alert.alert(
+"Limit Reached",
+`Only ${limit} items allowed`
+);
 
-const allSelected = limits
-? Object.keys(limits).every(section=>{
-return (selected[section]?.length || 0) === limits[section];
-})
-: itemCount>0;
+return;
+}
 
-/* SECTION UI */
+setSelected({
+...selected,
+[cat]: [...current,id]
+});
 
-const renderSection = (title,items)=>{
+}
 
-const selectedCount = selected[title]?.length || 0;
-const limit = limits ? limits[title] : null;
+// 🔥 CHECK
+const allSelected =
+sortedCategories.every(cat=>{
+return (
+(selected[cat]?.length || 0)
+=== rules[cat]
+);
+});
+
+// 🔥 PROCEED
+const vegPlates = Number(params.vegPlates ?? 0);
+const nonVegPlates = Number(params.nonVegPlates ?? 0);
+
+function handleProceed(){
+
+  if(!allSelected){
+
+    Alert.alert(
+      "Complete Selection",
+      "Please select all required items"
+    );
+
+    return;
+  }
+
+  console.log("SELECTED:", selected);
+
+  // 🔥 PREVIOUS VEG IDS
+  let previous = [];
+
+  try{
+
+    previous = JSON.parse(
+      params.selectedVegItems || "[]"
+    );
+
+  }catch{}
+
+  // 🔥 CURRENT IDS
+  const current =
+    Object.values(selected).flat();
+
+  // 🔥 FINAL IDS
+  const finalItems = [
+    ...new Set([
+      ...previous,
+      ...current
+    ])
+  ];
+
+  // 🔥 VEG → NONVEG
+  if(step === "veg"){
+
+    router.push({
+
+      pathname:"/mealItemSelection",
+
+      params:{
+
+        ...params,
+
+        step:"nonveg",
+
+        // 🔥 IMPORTANT
+        nonVegPackageId:
+        params.nonVegPackageId,
+
+        nonVegPackageName:
+        params.nonVegPackageName,
+
+        nonVegPackagePrice:
+        params.nonVegPackagePrice,
+
+        // 🔥 VEG IDS
+        selectedVegItems:
+        JSON.stringify(
+          Object.values(selected).flat()
+        ),
+
+        // 🔥 VEG CATEGORY OBJECT
+        vegSelectedItems:
+        JSON.stringify(selected),
+
+        vegPlates,
+        nonVegPlates
+      }
+    });
+
+    return;
+  }
+
+  // 🔥 FINAL SUMMARY
+  router.push({
+
+    pathname:"/mealSummary",
+
+    params:{
+
+      ...params,
+eventDate:
+params.eventDate,
+
+eventTime:
+params.eventTime,
+
+eventType:
+params.eventType,
+
+mealType:
+params.mealType,
+
+deliveryAddress:
+params.deliveryAddress,
+
+city:
+params.city,
+
+state:
+params.state,
+      // 🔥 IMPORTANT
+      orderType:"mealbox",
+
+      // 🔥 ALL IDS
+      selectedItems:
+      JSON.stringify(finalItems),
+
+      // 🔥 VEG CATEGORY OBJECT
+      vegSelectedItems:
+      params.vegSelectedItems,
+
+      // 🔥 NONVEG CATEGORY OBJECT
+      nonVegSelectedItems:
+      JSON.stringify(selected),
+
+      // 🔥 IMPORTANT
+      vegPackagePrice:
+      params.vegPackagePrice,
+
+      nonVegPackagePrice:
+      params.nonVegPackagePrice,
+
+      vegPlates,
+      nonVegPlates
+    }
+  });
+}
 
 return(
 
-<View style={styles.section}>
+<SafeAreaView style={styles.container}>
 
-<View style={styles.sectionHeader}>
-<Text style={styles.sectionTitle}>
-{formatTitle(title)}
-{limit && ` (${selectedCount}/${limit})`}
+<ScrollView
+showsVerticalScrollIndicator={false}
+contentContainerStyle={{
+paddingBottom:40
+}}
+>
+
+<View style={{height:60}} />
+
+{/* TITLE */}
+<Text style={styles.title}>
+{step==="veg"
+? "🌿 Veg Meal Selection"
+: "🍗 Non-Veg Meal Selection"}
 </Text>
+
+{/* PACKAGE */}
+<View style={styles.packageCard}>
+
+<Text style={styles.packageTitle}>
+{packageName}
+</Text>
+
+<Text style={styles.packagePrice}>
+₹{packagePrice} per plate
+</Text>
+
+<Text style={styles.packageSub}>
+Choose meal items from package
+</Text>
+
 </View>
 
-<View style={styles.twoColumn}>
+{/* CATEGORIES */}
+{sortedCategories.map(cat=>{
 
-{items.map(item=>{
+const limit = rules[cat] || 0;
 
-const isSelected = selected[title]?.includes(item);
+const count =
+selected[cat]?.length || 0;
+
+const title =
+cat.charAt(0).toUpperCase() +
+cat.slice(1);
+
+return(
+
+<View
+key={cat}
+style={{marginBottom:22}}
+>
+
+{/* HEADER */}
+<View style={styles.sectionHeader}>
+
+<Text style={styles.sectionTitle}>
+{title} ({count}/{limit})
+</Text>
+
+</View>
+
+{/* GRID */}
+<View style={styles.grid}>
+
+{grouped[cat].map((item,index)=>{
+
+const isSelected =
+selected[cat]?.includes(item.id);
+
+const isVeg =
+item.food_type==="veg";
 
 return(
 
 <TouchableOpacity
-key={item}
-style={[styles.itemRow,styles.columnItem]}
-onPress={()=>toggleItem(title,item)}
+key={item.id}
+activeOpacity={0.9}
+style={[
+
+styles.itemCard,
+
+isSelected &&
+styles.selectedCard,
+
+{
+marginRight:
+index % 3 !== 2
+? 6
+: 0
+}
+
+]}
+onPress={()=>
+toggleItem(cat,item.id)
+}
 >
 
-<Text style={styles.itemText}>{item}</Text>
+{/* IMAGE */}
+<Image
+source={{
+uri:
+item.image_url ||
+"https://via.placeholder.com/150"
+}}
+style={styles.image}
+/>
 
+
+
+{/* NAME */}
+<Text style={styles.itemName}>
+{item.name}
+</Text>
+
+{/* ICON */}
 <Ionicons
-name={isSelected?"checkbox":"square-outline"}
+name={
+isSelected
+? "checkbox"
+: "square-outline"
+}
 size={18}
+color={
+isSelected
+? "#16A34A"
+: "#666"
+}
 />
 
 </TouchableOpacity>
@@ -225,113 +465,30 @@ size={18}
 
 );
 
-};
+})}
 
-/* PROCEED */
-
-const handleProceed = ()=>{
-
-if(custom==="true"){
-
-router.replace({
-pathname:"/mealSummary",
-params:{
-...params,
-customItems:JSON.stringify(selected),
-price:calculateCustomPrice(),
-totalGuests:
-Number(params.vegPlates || 0) +
-Number(params.nonVegPlates || 0)
-}
-});
-
-return;
-
-}
-
-if(step==="veg"){
-
-router.replace({
-pathname:"/mealItemSelection",
-params:{
-...params,
-step:"nonveg",
-vegItems:JSON.stringify(selected)
-}
-});
-
-}else{
-
-router.replace({
-pathname:"/mealSummary",
-params:{
-...params,
-vegItems:params.vegItems,
-nonVegItems:JSON.stringify(selected)
-}
-});
-
-}
-
-};
-
-return(
-
-<SafeAreaView style={styles.container}>
-
-<ScrollView
-showsVerticalScrollIndicator={false}
-contentContainerStyle={{paddingBottom:40}}
->
-
-<Text style={styles.title}>
-
-{custom==="true"
-? "Custom Menu Selection"
-: step==="veg"
-? "Veg Menu Selection"
-: "Non-Veg Menu Selection"}
-
-</Text>
-
-{custom==="true" && (
-
-<>
-<Text style={styles.price}>
-₹ {calculateCustomPrice()} per plate
-</Text>
-
-<Text style={{textAlign:"center"}}>
-Items Selected: {itemCount}
-</Text>
-</>
-
-)}
-
-{Object.keys(menuData).map(section =>
-renderSection(section,menuData[section])
-)}
-
-<View style={styles.accomp}>
-<Text>
-Curd, Rasam, Fryums, Papadam, Pickle, Salad
-</Text>
-</View>
-
+{/* BUTTON */}
 <TouchableOpacity
-style={[
-styles.proceedButton,
-!allSelected && {opacity:0.5}
-]}
+activeOpacity={0.9}
 disabled={!allSelected}
+style={[
+styles.proceedBtn,
+!allSelected && {
+opacity:0.5
+}
+]}
 onPress={handleProceed}
 >
 
 <Text style={styles.proceedText}>
-Proceed
+{step==="veg"
+? "Continue to Non-Veg"
+: "Continue to Summary"}
 </Text>
 
 </TouchableOpacity>
+
+<View style={{height:20}} />
 
 </ScrollView>
 
@@ -345,81 +502,134 @@ const styles = StyleSheet.create({
 
 container:{
 flex:1,
-backgroundColor:"#F8F2E6",
-paddingHorizontal:width*0.05
+backgroundColor:"#F4F4F4"
 },
 
 title:{
-marginTop:80,
-fontSize:22,
-fontWeight:"bold",
-textAlign:"center"
-},
-
-price:{
+fontSize:24,
+fontWeight:"900",
 textAlign:"center",
-fontSize:18,
-marginVertical:10
+marginBottom:20,
+color:"#111"
 },
 
-section:{
-marginTop:25
+packageCard:{
+backgroundColor:"#fff",
+marginHorizontal:12,
+padding:18,
+borderRadius:22,
+marginBottom:26,
+
+shadowColor:"#000",
+shadowOpacity:0.08,
+shadowRadius:8,
+shadowOffset:{
+width:0,
+height:4
+},
+
+elevation:4
+},
+
+packageTitle:{
+fontSize:20,
+fontWeight:"900",
+textAlign:"center",
+marginBottom:5,
+color:"#111"
+},
+
+packagePrice:{
+fontSize:15,
+fontWeight:"800",
+textAlign:"center",
+marginBottom:4,
+color:"#EAB308"
+},
+
+packageSub:{
+textAlign:"center",
+fontSize:13,
+color:"#666"
 },
 
 sectionHeader:{
-backgroundColor:"#F4C542",
-alignSelf:"center",
-paddingHorizontal:15,
-paddingVertical:6,
-borderRadius:6,
-marginBottom:15
-},
-
-sectionTitle:{
-fontWeight:"600",
-fontSize:14
-},
-
-itemRow:{
-flexDirection:"row",
-justifyContent:"space-between",
+backgroundColor:"#EEF2FF",
 paddingVertical:10,
-borderBottomWidth:0.5,
-borderColor:"#ccc"
-},
-
-twoColumn:{
-flexDirection:"row",
-flexWrap:"wrap",
-justifyContent:"space-between"
-},
-
-columnItem:{
-width:"48%"
-},
-
-itemText:{
-fontSize:13,
-flexShrink:1
-},
-
-accomp:{
-marginTop:25,
+borderRadius:14,
+marginHorizontal:12,
+marginBottom:12,
 alignItems:"center"
 },
 
-proceedButton:{
-backgroundColor:"#F4C542",
-marginTop:25,
-padding:16,
-borderRadius:10,
+sectionTitle:{
+fontSize:16,
+fontWeight:"900",
+color:"#4338CA"
+},
+
+grid:{
+flexDirection:"row",
+flexWrap:"wrap",
+paddingHorizontal:12
+},
+
+itemCard:{
+width:ITEM_WIDTH,
+backgroundColor:"#fff",
+borderRadius:18,
+padding:10,
+marginBottom:10,
+
+shadowColor:"#000",
+shadowOpacity:0.08,
+shadowRadius:8,
+shadowOffset:{
+width:0,
+height:4
+},
+
+elevation:4,
+
+alignItems:"center"
+},
+
+selectedCard:{
+borderWidth:2,
+borderColor:"#16A34A",
+backgroundColor:"#F0FDF4"
+},
+
+image:{
+width:70,
+height:70,
+borderRadius:14,
+marginBottom:8
+},
+
+
+
+itemName:{
+fontSize:12,
+fontWeight:"700",
+textAlign:"center",
+marginBottom:6,
+color:"#222"
+},
+
+proceedBtn:{
+backgroundColor:"#F7B500",
+marginHorizontal:width*0.14,
+paddingVertical:18,
+borderRadius:40,
 alignItems:"center",
-marginHorizontal:width*0.15
+marginTop:20
 },
 
 proceedText:{
-fontWeight:"bold",
-fontSize:16
+fontSize:16,
+fontWeight:"900",
+color:"#fff"
 }
 
 });

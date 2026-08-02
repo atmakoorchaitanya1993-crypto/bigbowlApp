@@ -121,11 +121,20 @@ fetchAddresses();
 const handleEdit = (item) => {
 
 setEditingId(item.id);
-setForm(item);
+
+setForm({
+full_address: item.full_address || "",
+mobile: item.mobile || "",
+pincode: item.pincode || "",
+city: item.city || "Hyderabad",
+state: item.state || "Telangana",
+latitude: item.latitude || null,
+longitude: item.longitude || null,
+});
 
 setRegion({
-latitude: Number(item.latitude),
-longitude: Number(item.longitude),
+latitude: Number(item.latitude) || 17.3850,
+longitude: Number(item.longitude) || 78.4867,
 latitudeDelta: 0.01,
 longitudeDelta: 0.01,
 });
@@ -267,8 +276,7 @@ region={region}
 onPress={handleMapPress}
 >
 
-{form.latitude && (
-
+{form.latitude && form.longitude && (
 <Marker
 coordinate={{
 latitude: Number(form.latitude),

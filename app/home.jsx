@@ -450,7 +450,7 @@ const styles = StyleSheet.create({
 
 container:{flex:1,backgroundColor:"#F4F4F6"},
 
-safeHeader:{backgroundColor:"#F7B500",paddingBottom:5},
+safeHeader:{backgroundColor:"#F7B500",paddingBottom:-20},
 
 header:{
 backgroundColor:"#F7B500",
@@ -458,7 +458,7 @@ flexDirection:"row",
 alignItems:"center",
 justifyContent:"space-between",
 paddingHorizontal:20,
-paddingVertical:0
+paddingVertical:2
 },
 
 welcomeContainer:{
@@ -489,12 +489,12 @@ flexWrap:"wrap",
 maxWidth:"90%"
 },
 welcomeFull:{
-fontSize:14,
+fontSize:11,
 fontWeight:"bold",
 color:"#1A237E",
 textAlign:"center",
 width:"100%",
-marginTop:4
+marginTop:2
 },
 logo:{
 position:"absolute",
@@ -605,7 +605,7 @@ justifyContent:"center"
 },
 
 deliverText:{
-fontSize:11,
+fontSize:8,
 color:"#1A237E",
 marginTop:15
 },
@@ -616,7 +616,7 @@ alignItems:"center"
 },
 
 addressText:{
-fontSize:14,
+fontSize:8,
 color:"#1A237E",
 maxWidth:120
 },

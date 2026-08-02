@@ -1,13 +1,15 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import {
-    Dimensions,
-    SafeAreaView,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View
+  Dimensions,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
 } from "react-native";
+import { supabase } from "../lib/supabase";
 
 const { width } = Dimensions.get("window");
 
@@ -16,68 +18,104 @@ export default function MealSummary(){
 const router = useRouter();
 const params = useLocalSearchParams();
 
-/* CHECK CUSTOM MENU */
+// 🔥 SETTINGS
+const [settings,setSettings] = useState({
+  gst:5,
+  platform_fee:20,
+  delivery_fee:40
+});
 
-const isCustom = params.customItems ? true : false;
+useEffect(()=>{
+loadSettings();
+},[]);
 
-/* GUEST COUNT */
+async function loadSettings(){
+const { data } = await supabase
+.from("app_settings")
+.select("*")
+.limit(1)
+.single();
 
-const vegPlates = Number(params.vegPlates || 0);
-const nonVegPlates = Number(params.nonVegPlates || 0);
+if(data){
+setSettings(data);
+}
+}
 
-const totalGuests = vegPlates + nonVegPlates;
+// 🔥 TYPE
+const orderType = "mealbox";
 
-/* PACKAGE PRICES */
+// 🔥 SAFE CUSTOM FLAG
+const isCustom =
+  params.isCustom === true ||
+  params.isCustom === "true";
 
-const vegPrice = Number(params.vegPrice || 0);
-const nonVegPrice = Number(params.nonVegPrice || 0);
+// 🔥 DATA
+const vegPlates = Number(params.vegPlates ?? 0);
+const nonVegPlates = Number(params.nonVegPlates ?? 0);
 
-/* CUSTOM PRICE */
+// 🔥 PRICES
+const vegPrice = Number(params.vegPackagePrice ?? 0);
+const nonVegPrice = Number(params.nonVegPackagePrice ?? 0);
 
-const customPrice = Number(params.price || 0);
+// 🔥 CUSTOM DATA
+const customPrice = Number(params.customPrice || 0);
+const totalBoxes = Number(
+  params.totalBoxes ?? (vegPlates + nonVegPlates)
+);
 
-/* CALCULATIONS */
+// 🔥 CALCULATIONS
+const vegAmount = vegPlates * vegPrice;
+const nonVegAmount = nonVegPlates * nonVegPrice;
 
-const vegAmount = vegPrice * vegPlates;
-const nonVegAmount = nonVegPrice * nonVegPlates;
-
-const customAmount = customPrice * totalGuests;
+const customAmount = customPrice * totalBoxes;
 
 const subTotal = isCustom
 ? customAmount
 : vegAmount + nonVegAmount;
 
-const delivery = 1500;
+// 🔥 DYNAMIC SETTINGS
+const delivery = Number(settings.delivery_fee || 0);
+const gst = Math.round(subTotal * (settings.gst || 0) / 100);
+const platformFee = Number(settings.platform_fee || 0);
 
-const gst = Math.round((subTotal + delivery) * 0.18);
-const discount = Math.round((subTotal + delivery) * 0.15);
-
-const totalPayment = subTotal + delivery + gst - discount;
+const totalPayment = subTotal + delivery + gst + platformFee;
 
 return(
 
 <SafeAreaView style={styles.container}>
 
-<ScrollView
-showsVerticalScrollIndicator={false}
-contentContainerStyle={{paddingBottom:40}}
->
+<ScrollView showsVerticalScrollIndicator={false}>
+
+{/* ORDER TYPE */}
+<View style={styles.typeCard}>
+<Text style={styles.typeTitle}>Order Type</Text>
+<Text style={styles.typeValue}>🍱 Meal Box</Text>
+</View>
 
 <Text style={styles.title}>Order Summary</Text>
 
 <View style={styles.card}>
 
-{/* PACKAGE MODE */}
+{/* 🔥 ITEMS */}
 
-{!isCustom && (
-
-<>
+{isCustom ? (
 
 <View style={styles.row}>
 <Text style={styles.label}>
-Veg {params.vegPackage} (₹{vegPrice} × {vegPlates})
+Custom Meal (₹{customPrice} × {totalBoxes})
 </Text>
+<Text style={styles.price}>
+₹{customAmount}
+</Text>
+</View>
 
+) : (
+
+<>
+<View style={styles.row}>
+<Text style={styles.label}>
+Veg Meal (₹{vegPrice} × {vegPlates})
+</Text>
 <Text style={styles.price}>
 ₹{vegAmount}
 </Text>
@@ -85,136 +123,172 @@ Veg {params.vegPackage} (₹{vegPrice} × {vegPlates})
 
 <View style={styles.row}>
 <Text style={styles.label}>
-Non-Veg {params.nonVegPackage} (₹{nonVegPrice} × {nonVegPlates})
+Non-Veg Meal (₹{nonVegPrice} × {nonVegPlates})
 </Text>
-
 <Text style={styles.price}>
 ₹{nonVegAmount}
 </Text>
 </View>
-
 </>
 
 )}
 
-{/* CUSTOM MODE */}
+<View style={styles.divider}/>
 
-{isCustom && (
-
-<View style={styles.row}>
-<Text style={styles.label}>
-Custom Menu (₹{customPrice} × {totalGuests})
-</Text>
-
-<Text style={styles.price}>
-₹{customAmount}
-</Text>
-</View>
-
-)}
+<Row label="Subtotal" value={`₹${subTotal}`} />
+<Row label="Delivery Fee" value={`₹${delivery}`} />
+<Row label={`GST (${settings.gst}%)`} value={`₹${gst}`} />
+<Row label="Platform Fee" value={`₹${platformFee}`} />
 
 <View style={styles.divider}/>
 
-<View style={styles.row}>
-<Text style={styles.label}>Subtotal</Text>
-<Text style={styles.price}>₹{subTotal}</Text>
-</View>
-
-<View style={styles.row}>
-<Text style={styles.label}>Delivery Charge</Text>
-<Text style={styles.price}>₹{delivery}</Text>
-</View>
-
-<View style={styles.row}>
-<Text style={styles.label}>GST (18%)</Text>
-<Text style={styles.price}>₹{gst}</Text>
-</View>
-
-<View style={styles.row}>
-<Text style={styles.label}>Discount (15%)</Text>
-<Text style={[styles.price,{color:"red"}]}>- ₹{discount}</Text>
-</View>
-
-<View style={styles.divider}/>
-
-<View style={styles.row}>
-<Text style={styles.total}>Total Payment</Text>
-<Text style={styles.total}>₹{totalPayment}</Text>
-</View>
+<Row label="Total Payment" value={`₹${totalPayment}`} bold />
 
 </View>
 
 <TouchableOpacity
-style={styles.payBtn}
-onPress={()=>router.push({
-pathname:"/cart",
+style={styles.button}
+onPress={()=>
+  router.push({
+
+pathname:"/payment",
+
 params:{
-...params,
-type:"meal",
+eventDate:
+params.eventDate,
 
-vegPrice,
-nonVegPrice,
+eventTime:
+params.eventTime,
 
+eventType:
+params.eventType,
+
+mealType:
+params.mealType,
+
+deliveryAddress:
+params.deliveryAddress,
+
+city:
+params.city,
+
+state:
+params.state,
+// 🔥 IMPORTANT
+orderType:"mealbox",
+
+amount: totalPayment,
+
+// 🔥 PACKAGE
+vegPackageName:
+params.vegPackageName,
+
+nonVegPackageName:
+params.nonVegPackageName,
+
+vegPackagePrice:
+params.vegPackagePrice,
+
+nonVegPackagePrice:
+params.nonVegPackagePrice,
+
+// 🔥 PLATES
 vegPlates,
 nonVegPlates,
 
-customItems: params.customItems || "",
-price: customPrice,
-totalGuests,
+// 🔥 IMPORTANT
+selectedItems:
+params.selectedItems,
 
-deliveryCharge:delivery,
-gst,
-discount,
+// 🔥 CATEGORY DATA
+vegSelectedItems:
+params.vegSelectedItems,
+
+nonVegSelectedItems:
+params.nonVegSelectedItems
 }
 })}
 >
-
-<Text style={styles.payText}>
-Continue to Cart
+<Text style={styles.btnText}>
+Proceed to Pay ₹{totalPayment}
 </Text>
-
 </TouchableOpacity>
+
+<View style={{height:40}}/>
 
 </ScrollView>
 
 </SafeAreaView>
-
 );
+}
 
+// 🔥 ROW
+function Row({label,value,bold}){
+return(
+<View style={styles.row}>
+<Text style={{fontWeight:bold?"bold":"normal"}}>
+{label}
+</Text>
+<Text style={{fontWeight:bold?"bold":"normal"}}>
+{value}
+</Text>
+</View>
+);
 }
 
 const styles = StyleSheet.create({
 
 container:{
 flex:1,
-backgroundColor:"#F4F4F6",
-paddingHorizontal:width*0.05
+backgroundColor:"#F6F7FB",
+padding:16
 },
 
 title:{
 fontSize:24,
 fontWeight:"bold",
 textAlign:"center",
-marginTop:80
+marginBottom:16
+},
+
+typeCard:{
+backgroundColor:"#fff",
+padding:14,
+borderRadius:14,
+alignItems:"center",
+marginTop:60,
+marginBottom:10,
+elevation:3
+},
+
+typeTitle:{
+fontSize:14,
+color:"#666"
+},
+
+typeValue:{
+fontSize:18,
+fontWeight:"bold",
+color:"#16a34a"
 },
 
 card:{
 backgroundColor:"#fff",
 padding:20,
-borderRadius:15,
-marginTop:20
+borderRadius:16,
+marginTop:10,
+elevation:3
 },
 
 row:{
 flexDirection:"row",
 justifyContent:"space-between",
-marginVertical:8,
-flexWrap:"wrap"
+marginVertical:8
 },
 
 label:{
-fontSize:14,
-flex:1
+flex:1,
+fontSize:14
 },
 
 price:{
@@ -228,21 +302,15 @@ backgroundColor:"#ddd",
 marginVertical:12
 },
 
-total:{
-fontSize:18,
-fontWeight:"bold"
-},
-
-payBtn:{
+button:{
 backgroundColor:"#F4C542",
 padding:16,
 borderRadius:25,
 alignItems:"center",
-marginTop:30,
-marginHorizontal:width*0.15
+marginTop:25
 },
 
-payText:{
+btnText:{
 fontWeight:"bold",
 fontSize:16
 }

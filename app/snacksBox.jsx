@@ -29,41 +29,21 @@ const params = useLocalSearchParams();
 
 const [date,setDate] = useState(new Date());
 const [showDate,setShowDate] = useState(false);
-
 const [timeSlot,setTimeSlot] = useState("06:00 AM");
 
-const [totalGuests,setTotalGuests] = useState(50);
+// ✅ TOTAL INPUT (NEW)
+const [totalBoxes,setTotalBoxes] = useState(50);
+
+// ✅ SPLIT
+const [vegBoxes,setVegBoxes] = useState(25);
+const [nonVegBoxes,setNonVegBoxes] = useState(25);
 
 const [addresses,setAddresses] = useState([]);
 const [selectedAddressId,setSelectedAddressId] = useState(null);
 
-/* TIME SLOTS */
-
-const generateTimeSlots = () => {
-
-const slots = [];
-
-for(let i=6;i<=23;i++){
-
-const hour = i % 12 === 0 ? 12 : i % 12;
-const ampm = i < 12 ? "AM" : "PM";
-
-slots.push(`${hour.toString().padStart(2,"0")}:00 ${ampm}`);
-
-}
-
-return slots;
-
-};
-
-const timeSlots = generateTimeSlots();
-
 /* FETCH ADDRESS */
-
 useEffect(()=>{
-
 const fetchAddresses = async()=>{
-
 if(!params.phone) return;
 
 const { data } = await supabase
@@ -72,20 +52,45 @@ const { data } = await supabase
 .eq("user_phone",params.phone);
 
 if(data){
-
 setAddresses(data);
-
 if(data.length>0){
 setSelectedAddressId(data[0].id);
 }
+}
+};
+fetchAddresses();
+},[]);
 
+/* 🔥 TOTAL CHANGE */
+function handleTotalChange(val){
+const t = Number(val || 0);
+setTotalBoxes(t);
+
+// auto split
+const half = Math.floor(t/2);
+setVegBoxes(half);
+setNonVegBoxes(t - half);
 }
 
-};
+/* 🔥 VEG CHANGE */
+function handleVegChange(val){
+const v = Number(val || 0);
 
-fetchAddresses();
+if(v > totalBoxes) return;
 
-},[]);
+setVegBoxes(v);
+setNonVegBoxes(totalBoxes - v);
+}
+
+/* 🔥 NONVEG CHANGE */
+function handleNonVegChange(val){
+const v = Number(val || 0);
+
+if(v > totalBoxes) return;
+
+setNonVegBoxes(v);
+setVegBoxes(totalBoxes - v);
+}
 
 return(
 
@@ -98,70 +103,45 @@ behavior={Platform.OS==="ios"?"padding":"height"}
 
 <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
 
-<ScrollView
-showsVerticalScrollIndicator={false}
-keyboardShouldPersistTaps="handled"
-contentContainerStyle={{paddingBottom:40}}
->
+<ScrollView contentContainerStyle={{paddingBottom:40}}>
 
-<LinearGradient
-colors={["#F7B500","#FFD95A"]}
-style={styles.header}
->
-
-<Text style={styles.headerTitle}>
-Snack Box Details
-</Text>
-
+<LinearGradient colors={["#F7B500","#FFD95A"]} style={styles.header}>
+<Text style={styles.headerTitle}>Snack Box Details</Text>
 </LinearGradient>
 
-{/* EVENT DETAILS */}
-
+{/* EVENT */}
 <View style={styles.card}>
 
-<Text style={styles.sectionTitle}>
-Event Details
-</Text>
+<Text style={styles.sectionTitle}>Event Details</Text>
 
-<TouchableOpacity
-style={styles.row}
-onPress={()=>setShowDate(true)}
->
-
+<TouchableOpacity style={styles.row} onPress={()=>setShowDate(true)}>
 <Text>Select Date</Text>
 <Text>{date.toDateString()}</Text>
-
 </TouchableOpacity>
 
 {showDate && (
-
 <DateTimePicker
 value={date}
 mode="date"
 minimumDate={new Date()}
-display="default"
-onChange={(event,selectedDate)=>{
+onChange={(e,d)=>{
 setShowDate(false);
-if(selectedDate) setDate(selectedDate);
+if(d) setDate(d);
 }}
 />
-
 )}
 
 <View style={styles.row}>
-
 <Text>Time Slot</Text>
 
-<Picker
-selectedValue={timeSlot}
-style={styles.picker}
-onValueChange={setTimeSlot}
->
-
-{timeSlots.map(slot=>(
-<Picker.Item key={slot} label={slot} value={slot}/>
-))}
-
+<Picker selectedValue={timeSlot} style={styles.picker} onValueChange={setTimeSlot}>
+{[...Array(18)].map((_,i)=>{
+const h = i+6;
+const hour = h%12===0?12:h%12;
+const ampm = h<12?"AM":"PM";
+const val = `${hour.toString().padStart(2,"0")}:00 ${ampm}`;
+return <Picker.Item key={val} label={val} value={val}/>
+})}
 </Picker>
 
 </View>
@@ -169,61 +149,37 @@ onValueChange={setTimeSlot}
 </View>
 
 {/* ADDRESS */}
-
 <View style={styles.card}>
+<Text style={styles.sectionTitle}>Select Delivery Address</Text>
 
-<Text style={styles.sectionTitle}>
-Select Delivery Address
-</Text>
-
-{addresses.length===0 ? (
-
-<Text style={{color:"red"}}>
-No saved addresses found
-</Text>
-
-) : (
-
-<Picker
-selectedValue={selectedAddressId}
-onValueChange={(value)=>setSelectedAddressId(value)}
->
-
-{addresses.map(addr=>(
-<Picker.Item
-key={addr.id}
-label={`${addr.full_address}, ${addr.city}, ${addr.state}`}
-value={addr.id}
-/>
+<Picker selectedValue={selectedAddressId} onValueChange={setSelectedAddressId}>
+{addresses.map(a=>(
+<Picker.Item key={a.id} label={`${a.full_address}`} value={a.id}/>
 ))}
-
 </Picker>
-
-)}
-
 </View>
 
-{/* GUESTS */}
-
+{/* BOXES */}
 <View style={styles.card}>
 
-<Text style={styles.sectionTitle}>
-Total Snack Boxes
-</Text>
+<Text style={styles.sectionTitle}>Snack Boxes</Text>
 
-{renderGuestInput("Total Boxes",totalGuests,setTotalGuests)}
+{/* ✅ TOTAL INPUT */}
+{renderInput("Total Boxes", totalBoxes, handleTotalChange)}
+
+{/* SPLIT */}
+{renderInput("Veg Boxes", vegBoxes, handleVegChange)}
+{renderInput("Non-Veg Boxes", nonVegBoxes, handleNonVegChange)}
 
 </View>
 
 {/* CONTINUE */}
-
 <TouchableOpacity
 style={[
 styles.continueButton,
-(!selectedAddressId || totalGuests<=0) && {opacity:0.5}
+(!selectedAddressId || totalBoxes <= 0) && {opacity:0.5}
 ]}
-disabled={!selectedAddressId || totalGuests<=0}
-
+disabled={!selectedAddressId || totalBoxes <= 0}
 onPress={()=>{
 
 const selectedAddress =
@@ -235,20 +191,18 @@ params:{
 ...params,
 eventDate:date.toISOString(),
 eventTime:timeSlot,
-totalGuests,
-deliveryAddress:selectedAddress?.full_address,
-city:selectedAddress?.city,
-state:selectedAddress?.state
+
+vegBoxes,
+nonVegBoxes,
+
+deliveryAddress:selectedAddress?.full_address
 }
 });
 
 }}
-
 >
 
-<Text style={styles.continueText}>
-Continue
-</Text>
+<Text style={styles.continueText}>Continue</Text>
 
 </TouchableOpacity>
 
@@ -259,96 +213,31 @@ Continue
 </KeyboardAvoidingView>
 
 </SafeAreaView>
-
 );
-
 }
 
-function renderGuestInput(label,value,setter){
-
+function renderInput(label,value,onChange){
 return(
-
 <View style={styles.row}>
-
 <Text>{label}</Text>
-
 <TextInput
 keyboardType="numeric"
 value={String(value)}
-onChangeText={(text)=>setter(Number(text))}
+onChangeText={onChange}
 style={styles.guestInput}
 />
-
 </View>
-
 );
-
 }
 
 const styles = StyleSheet.create({
-
-header:{
-paddingTop:80,
-paddingBottom:20,
-borderBottomLeftRadius:25,
-borderBottomRightRadius:25
-},
-
-headerTitle:{
-fontSize:22,
-fontWeight:"bold",
-textAlign:"center"
-},
-
-card:{
-backgroundColor:"#fff",
-margin:15,
-padding:15,
-borderRadius:15,
-elevation:2
-},
-
-sectionTitle:{
-fontWeight:"600",
-marginBottom:10
-},
-
-row:{
-backgroundColor:"#F0F0F0",
-padding:12,
-borderRadius:10,
-marginBottom:10,
-flexDirection:"row",
-justifyContent:"space-between",
-alignItems:"center",
-flexWrap:"wrap"
-},
-
-picker:{
-width:width*0.4
-},
-
-guestInput:{
-backgroundColor:"#fff",
-paddingHorizontal:10,
-borderRadius:8,
-borderWidth:1,
-width:80,
-textAlign:"center"
-},
-
-continueButton:{
-backgroundColor:"#F7B500",
-marginHorizontal:width*0.2,
-padding:16,
-borderRadius:30,
-alignItems:"center"
-},
-
-continueText:{
-color:"#fff",
-fontWeight:"bold",
-fontSize:16
-}
-
+header:{paddingTop:80,paddingBottom:20,borderBottomLeftRadius:25,borderBottomRightRadius:25},
+headerTitle:{fontSize:22,fontWeight:"bold",textAlign:"center"},
+card:{backgroundColor:"#fff",margin:15,padding:15,borderRadius:15,elevation:2},
+sectionTitle:{fontWeight:"600",marginBottom:10},
+row:{backgroundColor:"#F0F0F0",padding:12,borderRadius:10,marginBottom:10,flexDirection:"row",justifyContent:"space-between",alignItems:"center"},
+picker:{width:width*0.4},
+guestInput:{backgroundColor:"#fff",paddingHorizontal:10,borderRadius:8,borderWidth:1,width:80,textAlign:"center"},
+continueButton:{backgroundColor:"#F7B500",marginHorizontal:width*0.2,padding:16,borderRadius:30,alignItems:"center"},
+continueText:{color:"#fff",fontWeight:"bold",fontSize:16}
 });

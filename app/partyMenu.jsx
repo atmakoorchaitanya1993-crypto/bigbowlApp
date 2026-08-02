@@ -1,6 +1,5 @@
-import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dimensions,
   SafeAreaView,
@@ -10,67 +9,196 @@ import {
   TouchableOpacity,
   View
 } from "react-native";
+import { supabase } from "../lib/supabase";
 
 const { width } = Dimensions.get("window");
-const CARD_WIDTH = (width - 40) / 3;
+const CARD_WIDTH = (width - 58) / 3;
 
 export default function Menu(){
 
 const router = useRouter();
 const params = useLocalSearchParams();
 
+const [packages,setPackages] = useState([]);
+const [rulesMap,setRulesMap] = useState({});
+
+// 🔥 ONLY ONE SELECTION EACH
 const [selectedVeg,setSelectedVeg] = useState(null);
 const [selectedNonVeg,setSelectedNonVeg] = useState(null);
 
-const renderRow = (label,value)=>(
-<View style={styles.rowLine}>
-<Text style={styles.rowLabel}>{label}</Text>
-<Text style={styles.rowValue}>{value}</Text>
-</View>
+useEffect(()=>{
+fetchPackages();
+},[]);
+
+// 🔥 FETCH
+async function fetchPackages(){
+
+const { data,error } = await supabase
+.from("packages")
+.select("*")
+.eq("category","party")
+.order("id",{ascending:true});
+
+if(error){
+console.log(error);
+return;
+}
+
+setPackages(data || []);
+
+if(data?.length){
+loadRules(data);
+}
+}
+
+// 🔥 LOAD RULES
+async function loadRules(pkgs){
+
+let map = {};
+
+for(let p of pkgs){
+
+const { data } = await supabase
+.from("package_rules")
+.select("*")
+.eq("package_id", p.id);
+
+map[p.id] = data || [];
+}
+
+setRulesMap(map);
+}
+
+// 🔥 FIRST 3 VEG
+const vegPackages = packages.slice(0,3);
+
+// 🔥 NEXT 3 NONVEG
+const nonVegPackages = packages.slice(3,6);
+
+// 🔥 CARD
+function renderCard(data,type){
+
+const rules = rulesMap[data.id] || [];
+
+const isSelected =
+type === "veg"
+? selectedVeg?.id === data.id
+: selectedNonVeg?.id === data.id;
+
+const total = rules.reduce(
+(sum,r)=> sum + Number(r.max_select || 0),
+0
 );
 
-const renderCard = (data,selected,setSelected)=>{
+const vegTheme = type === "veg";
 
-const isSelected = selected===data.id;
+const borderColor = vegTheme
+? "#2F7D20"
+: "#C62828";
+
+const textColor = vegTheme
+? "#2F7D20"
+: "#C62828";
 
 return(
 
-<View style={[styles.card,isSelected && styles.selectedCard]}>
-
-<LinearGradient
-colors={
-data.name==="Classic"
-? ["#E5E5E5","#C0C0C0"]
-: data.name==="Deluxe"
-? ["#FFD700","#FFC107"]
-: ["#E0B084","#C48A5A"]
+<View
+key={data.id}
+style={[
+styles.card,
+isSelected && {
+borderWidth:2,
+borderColor:borderColor
 }
-style={styles.ribbon}
+]}
 >
 
-<Text style={styles.ribbonText}>{data.name}</Text>
+{/* TOP */}
+<View
+style={[
+styles.ribbon,
+{
+borderColor:borderColor
+}
+]}
+>
 
-</LinearGradient>
+<Text style={[
+styles.ribbonText,
+{color:textColor}
+]}>
+{data.name}
+</Text>
 
-<Text style={styles.price}>{data.price} per plate</Text>
+</View>
 
-{renderRow("Starters",data.starters)}
-{renderRow("Main",data.main)}
-{renderRow("Breads",data.breads)}
-{renderRow("Rice",data.rice)}
-{renderRow("Biryani",data.biryani)}
-{renderRow("Beverages",data.beverages)}
-{renderRow("Desserts",data.desserts)}
-{renderRow("Accomp.",data.accompaniments)}
-{renderRow("Total",data.total)}
+{/* PRICE */}
+<Text style={styles.price}>
+₹{data.price} per plate
+</Text>
 
+{/* RULES */}
+<View style={{marginTop:8}}>
+
+{rules.map((r)=>(
+
+<View key={r.id} style={styles.rowLine}>
+
+<Text style={styles.rowLabel}>
+{formatCategory(r.category)}
+</Text>
+
+<Text style={styles.rowValue}>
+{r.max_select}
+</Text>
+
+</View>
+
+))}
+
+<View style={styles.rowLine}>
+
+<Text style={[
+styles.rowLabel,
+{fontWeight:"900"}
+]}>
+Total
+</Text>
+
+<Text style={[
+styles.rowValue,
+{fontWeight:"900"}
+]}>
+{total}
+</Text>
+
+</View>
+
+</View>
+
+{/* BUTTON */}
 <TouchableOpacity
-style={styles.selectBtn}
-onPress={()=>setSelected(data.id)}
+activeOpacity={0.9}
+style={[
+styles.selectBtn,
+
+vegTheme
+? {backgroundColor:"#f4c543"}
+: {backgroundColor:"#f4c543"}
+]}
+onPress={()=>{
+
+if(type==="veg"){
+setSelectedVeg(data);
+}else{
+setSelectedNonVeg(data);
+}
+
+}}
 >
 
 <Text style={styles.selectText}>
-{isSelected ? "Selected" : "Select Package"}
+{isSelected ? "Selected" : "Select"}
 </Text>
 
 </TouchableOpacity>
@@ -79,27 +207,82 @@ onPress={()=>setSelected(data.id)}
 
 );
 
-};
+}
 
-const vegData = [
+// 🔥 CONTINUE
+function handleContinue(){
 
-{ id:"Classic", name:"Classic", price:300, starters:2, main:8, breads:2, rice:1, biryani:1, beverages:2, desserts:3, accompaniments:6, total:25 },
+if(!selectedVeg || !selectedNonVeg){
+return;
+}
 
-{ id:"Deluxe", name:"Deluxe", price:550, starters:3, main:10, breads:3, rice:2, biryani:4, beverages:4, desserts:4, accompaniments:6, total:36 },
+// 🔥 VEG ITEM SELECTION FIRST
+router.push({
 
-{ id:"Royal", name:"Royal", price:800, starters:4, main:12, breads:4, rice:3, biryani:5, beverages:5, desserts:6, accompaniments:6, total:45 }
+pathname:"/partyItemSelection",
 
-];
+params:{
 
-const nonVegData = [
+// 🔥 KEEP OLD PARAMS
+...params,
 
-{ id:"Classic", name:"Classic", price:400, starters:3, main:8, breads:2, rice:1, biryani:1, beverages:2, desserts:3, accompaniments:6, total:26 },
+// 🔥 ORDER TYPE
+orderType:"party",
 
-{ id:"Deluxe", name:"Deluxe", price:650, starters:4, main:10, breads:3, rice:2, biryani:4, beverages:4, desserts:4, accompaniments:6, total:37 },
+// 🔥 EVENT DETAILS
+eventDate:
+params.eventDate,
 
-{ id:"Royal", name:"Royal", price:900, starters:5, main:12, breads:4, rice:3, biryani:5, beverages:5, desserts:6, accompaniments:6, total:46 }
+eventTime:
+params.eventTime,
 
-];
+eventType:
+params.eventType,
+
+mealType:
+params.mealType,
+
+deliveryAddress:
+params.deliveryAddress,
+
+city:
+params.city,
+
+state:
+params.state,
+
+// 🔥 PACKAGES
+vegPackageId:
+selectedVeg.id,
+
+vegPackageName:
+selectedVeg.name,
+
+vegPackagePrice:
+selectedVeg.price,
+
+nonVegPackageId:
+selectedNonVeg.id,
+
+nonVegPackageName:
+selectedNonVeg.name,
+
+nonVegPackagePrice:
+selectedNonVeg.price,
+
+// 🔥 PLATES
+vegPlates:
+params.vegPlates,
+
+nonVegPlates:
+params.nonVegPlates,
+
+// 🔥 STEP
+step:"veg"
+}
+});
+
+}
 
 return(
 
@@ -107,54 +290,99 @@ return(
 
 <ScrollView
 showsVerticalScrollIndicator={false}
-contentContainerStyle={{paddingBottom:40}}
+contentContainerStyle={styles.scrollContent}
 >
 
+<View style={{height:60}} />
+
+{/* HEADING */}
 <Text style={styles.mainHeading}>
 Party Box Packages
 </Text>
 
-<Text style={styles.sectionTitle}>
-🍽 Vegetarian Packages
+{/* VEG */}
+<Text style={[
+styles.sectionTitle,
+{color:"#2F7D20"}
+]}>
+🌿 Vegetarian Packages
 </Text>
 
 <View style={styles.row}>
-{vegData.map(item=>renderCard(item,selectedVeg,setSelectedVeg))}
+{vegPackages.map(item=>
+renderCard(item,"veg")
+)}
 </View>
 
-<Text style={styles.sectionTitle}>
+{/* NONVEG TITLE */}
+<Text style={[
+styles.sectionTitle,
+{
+marginTop:28,
+color:"#C62828"
+}
+]}>
 🍗 Non-Veg Packages
 </Text>
 
+{/* NONVEG */}
 <View style={styles.row}>
-{nonVegData.map(item=>renderCard(item,selectedNonVeg,setSelectedNonVeg))}
+{nonVegPackages.map(item=>
+renderCard(item,"nonveg")
+)}
 </View>
 
+{/* SUMMARY */}
+<View style={styles.summaryCard}>
+
+<Text style={styles.summaryHeading}>
+Selected Packages
+</Text>
+
+<Text style={styles.summaryText}>
+Veg :
+{" "}
+<Text style={{
+fontWeight:"900",
+color:"#2F7D20"
+}}>
+{selectedVeg?.name || "Not Selected"}
+</Text>
+</Text>
+
+<Text style={styles.summaryText}>
+Non-Veg :
+{" "}
+<Text style={{
+fontWeight:"900",
+color:"#C62828"
+}}>
+{selectedNonVeg?.name || "Not Selected"}
+</Text>
+</Text>
+
+</View>
+
+{/* CONTINUE */}
 <TouchableOpacity
+activeOpacity={0.9}
+disabled={!selectedVeg || !selectedNonVeg}
 style={[
 styles.continueBtn,
-(!selectedVeg || !selectedNonVeg) && {opacity:0.5}
-]}
-disabled={!selectedVeg || !selectedNonVeg}
-onPress={()=>router.push({
-pathname:"/partyItemSelection",
-params:{
-vegPackage:selectedVeg,
-nonVegPackage:selectedNonVeg,
-vegPlates:params.vegPlates || 0,
-nonVegPlates:params.nonVegPlates || 0,
-step:"veg"
+(!selectedVeg || !selectedNonVeg) && {
+opacity:0.5
 }
-})}
+]}
+onPress={handleContinue}
 >
 
 <Text style={styles.continueText}>
-Continue
+Continue to Item Selection
 </Text>
 
 </TouchableOpacity>
 
-<View style={{height:40}}/>
+<View style={{height:40}} />
 
 </ScrollView>
 
@@ -164,107 +392,179 @@ Continue
 
 }
 
+// 🔥 FORMAT
+function formatCategory(cat=""){
+
+const key = cat.toLowerCase().replace("_","");
+
+const map = {
+starters:"Starters",
+maincourse:"Main",
+breads:"Breads",
+rice:"Rice",
+biryani:"Biryani",
+beverages:"Beverages",
+desserts:"Desserts",
+accompaniments:"Accomp.",
+accomp:"Accomp."
+};
+
+return map[key] || cat;
+}
+
 const styles = StyleSheet.create({
 
 container:{
 flex:1,
-backgroundColor:"#F5F5F5"
+backgroundColor:"#F4F4F4"
+},
+
+scrollContent:{
+paddingBottom:40
 },
 
 mainHeading:{
-fontSize:22,
-fontWeight:"bold",
+fontSize:30,
+fontWeight:"900",
 textAlign:"center",
-marginTop:80,
-marginBottom:10
+marginTop:0,
+marginBottom:24,
+color:"#111"
 },
 
 sectionTitle:{
-fontSize:18,
-fontWeight:"bold",
+fontSize:24,
+fontWeight:"900",
 textAlign:"center",
-marginVertical:15
+marginBottom:22
 },
 
 row:{
 flexDirection:"row",
-justifyContent:"space-between",
-paddingHorizontal:10
+flexWrap:"wrap",
+justifyContent:"flex-start",
+paddingHorizontal:12
 },
 
 card:{
 width:CARD_WIDTH,
 backgroundColor:"#fff",
-borderRadius:15,
-padding:8,
-elevation:3
+borderRadius:24,
+padding:12,
+marginBottom:16,
+marginRight:10,
+
+shadowColor:"#000",
+shadowOpacity:0.08,
+shadowRadius:8,
+shadowOffset:{
+width:0,
+height:4
 },
 
-selectedCard:{
-borderWidth:2,
-borderColor:"#F7B500"
+elevation:4,
+
+borderWidth:1,
+borderColor:"#E8E8E8"
 },
 
 ribbon:{
-paddingVertical:6,
-borderRadius:10,
+paddingVertical:14,
+borderRadius:40,
 alignItems:"center",
-marginBottom:6
+marginBottom:12,
+backgroundColor:"#fff",
+borderWidth:2
 },
 
 ribbonText:{
-fontWeight:"bold",
-fontSize:12
+fontWeight:"900",
+fontSize:16
 },
 
 price:{
-fontWeight:"bold",
-marginBottom:8,
+fontWeight:"900",
+marginBottom:12,
 textAlign:"center",
-fontSize:12
+fontSize:15,
+color:"#222"
 },
 
 rowLine:{
 flexDirection:"row",
 justifyContent:"space-between",
-marginVertical:1
+marginVertical:3
 },
 
 rowLabel:{
-fontSize:9
+fontSize:12,
+color:"#222"
 },
 
 rowValue:{
-fontSize:9,
-fontWeight:"600"
+fontSize:12,
+fontWeight:"700",
+color:"#111"
 },
 
 selectBtn:{
-backgroundColor:"#FFD700",
-paddingVertical:4,
-borderRadius:20,
+backgroundColor:"#f4c543",
+paddingVertical:12,
+borderRadius:30,
 alignItems:"center",
-marginTop:6
+marginTop:14
 },
 
 selectText:{
-fontWeight:"600",
-fontSize:10
+fontWeight:"900",
+fontSize:15,
+color:"#111"
+},
+
+summaryCard:{
+backgroundColor:"#fff",
+marginHorizontal:16,
+marginTop:26,
+padding:18,
+borderRadius:20,
+
+shadowColor:"#000",
+shadowOpacity:0.08,
+shadowRadius:8,
+shadowOffset:{
+width:0,
+height:4
+},
+
+elevation:4
+},
+
+summaryHeading:{
+fontSize:17,
+fontWeight:"900",
+marginBottom:12,
+textAlign:"center"
+},
+
+summaryText:{
+fontSize:14,
+marginBottom:8,
+color:"#222"
 },
 
 continueBtn:{
 backgroundColor:"#F7B500",
-marginHorizontal:width*0.2,
-padding:15,
-borderRadius:30,
+marginHorizontal:width*0.12,
+padding:18,
+borderRadius:40,
 alignItems:"center",
-marginTop:30
+marginTop:26
 },
 
 continueText:{
 color:"#fff",
-fontWeight:"bold",
-fontSize:16
+fontWeight:"900",
+fontSize:17
 }
 
 });
